@@ -1,0 +1,198 @@
+import { randomUUID } from 'node:crypto'
+import { lstatSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { compatible, engineFor, page, release } from './release'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
+import { z } from 'zod'
+import { BUILD, OPEN, DETAIL, READ, PAGE, UI, SAVE_LAYOUT, defaultLayout, type Reply } from '../model'
+import { uuid } from './files'
+import type { Snapshot } from './project'
+
+const server = new McpServer({ name: 'codex-session-explorer', version: '0.1.0' })
+const snapshots = new Map<string, Snapshot & { engine: typeof import('./engine') }>()
+const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true }
+const privateMeta = { 'openai/visibility': 'private', ui: { visibility: ['app'] } }
+const reply = (value: Reply) => ({ content: [], _meta: { explorer: value } })
+const unavailable = (message: string) => reply({ state: 'unavailable', message })
+const stale = () => unavailable('Снимок больше недоступен. Обновите панель.')
+const pageSize = 320
+
+// Sandboxed MCP Apps may have no localStorage. Keep only panel dimensions outside logs.
+const layoutFile = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'session-explorer-layout.json')
+const dimensions = z.strictObject({
+  width: z.number().int().min(300).max(32768),
+  height: z.number().int().min(160).max(32768),
+})
+function readLayout() {
+  try {
+    const stat = lstatSync(layoutFile)
+    if (stat.isFile() && stat.size < 1024)
+      return dimensions.parse(JSON.parse(readFileSync(layoutFile, 'utf8')))
+  } catch {
+    /* First launch or invalid preferences. */
+  }
+  return defaultLayout
+}
+server.registerTool(
+  SAVE_LAYOUT,
+  {
+    title: 'Save Session Explorer panel dimensions',
+    annotations: { ...annotations, readOnlyHint: false },
+    inputSchema: dimensions.partial(),
+    _meta: privateMeta,
+  },
+  async (patch) => {
+    const temp = layoutFile + '.' + randomUUID()
+    try {
+      const layout = dimensions.parse({ ...readLayout(), ...patch })
+      writeFileSync(temp, JSON.stringify(layout), { flag: 'wx', mode: 0o600 })
+      renameSync(temp, layoutFile)
+      return reply({ state: 'saved' })
+    } catch {
+      try {
+        unlinkSync(temp)
+      } catch {
+        /* No temporary file. */
+      }
+      return unavailable('Размер панели изменён только до закрытия. Не удалось сохранить настройки.')
+    }
+  },
+)
+
+// The opening request's identity belongs to that request only. Later calls use
+// a random snapshot handle, never an ambient process/thread or a file path.
+async function load(id: string, previous?: string) {
+  const prior = previous ? snapshots.get(previous) : undefined
+  const current = release()
+  const pinned = prior?.data.id === id ? prior.engine : undefined
+  if (!pinned && !compatible(current)) return unavailable('Для новой сборки перезапустите Codex.')
+  const engine = pinned ?? (await engineFor(current))
+  const { readHistory, Unavailable, project } = engine
+  try {
+    const snapshot = project(await readHistory(id))
+    const handle = randomUUID()
+    const { events, ...head } = snapshot.data
+    const before = Math.max(0, events.length - pageSize)
+    if (snapshots.size >= 3) snapshots.delete(snapshots.keys().next().value!)
+    snapshots.set(handle, { ...snapshot, engine })
+    return reply({
+      state: 'session',
+      layout: readLayout(),
+      handle,
+      before,
+      count: events.length,
+      data: { ...head, events: events.slice(before) },
+    })
+  } catch (error) {
+    return unavailable(
+      error instanceof Unavailable
+        ? error.message
+        : 'Не удалось прочитать локальный журнал. Проверьте доступ, целостность файла и поддержку Zstandard в Node.js.',
+    )
+  }
+}
+server.registerTool(
+  OPEN,
+  {
+    title: 'Codex Session Explorer',
+    description: 'View the current local session in the conversation panel.',
+    inputSchema: z.strictObject({}),
+    annotations,
+    _meta: {
+      ...privateMeta,
+      ui: { resourceUri: UI, visibility: ['app'] },
+      'openai/ui': { entrypoints: [{ type: 'thread' }] },
+      'openai/outputTemplate': UI,
+    },
+  },
+  async (_, extra) => {
+    const ids = [extra._meta?.thread_id, extra._meta?.threadId].filter((v) => v !== undefined)
+    const id = ids[0]
+    if (typeof id !== 'string' || !uuid.test(id) || ids.some((v) => v !== id))
+      return unavailable(
+        'Codex не передал однозначный ID диалога. Вставьте полный ID, чтобы открыть локальную копию.',
+      )
+    return load(id)
+  },
+)
+server.registerTool(
+  READ,
+  {
+    title: 'Read local session by exact ID',
+    inputSchema: { id: z.string().regex(uuid), previous: z.string().optional() },
+    annotations,
+    _meta: privateMeta,
+  },
+  ({ id, previous }) => load(id, previous),
+)
+server.registerTool(
+  PAGE,
+  {
+    title: 'Read earlier events',
+    inputSchema: { handle: z.string(), before: z.number().int().positive() },
+    annotations,
+    _meta: privateMeta,
+  },
+  async ({ handle, before }) => {
+    const s = snapshots.get(handle)
+    if (!s || before > s.data.events.length) return stale()
+    const index = Math.max(0, before - pageSize)
+    return reply({ state: 'page', before: index, events: s.data.events.slice(index, before) })
+  },
+)
+server.registerTool(
+  DETAIL,
+  {
+    title: 'Inspect selected event',
+    inputSchema: { handle: z.string(), key: z.string() },
+    annotations,
+    _meta: privateMeta,
+  },
+  async ({ handle, key }) => {
+    const snapshot = snapshots.get(handle)
+    const d = snapshot?.details.get(key)
+    return d && snapshot ? reply({ state: 'detail', detail: snapshot.engine.describe(d) }) : stale()
+  },
+)
+// Polls return only the build ID. The panel requests packaged UI chunks on explicit apply.
+server.registerTool(
+  BUILD,
+  {
+    title: 'Check installed Session Explorer build',
+    annotations,
+    _meta: privateMeta,
+    inputSchema: z.strictObject({
+      version: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      offset: z.number().int().nonnegative().optional(),
+    }),
+  },
+  async ({ version, offset = 0 }) => {
+    const r = release()
+    const info = { state: 'build' as const, version: r.id, restart: !compatible(r) }
+    if (!version || info.restart) return reply(info)
+    if (version !== r.id) return unavailable('Сборка изменилась. Проверьте обновление ещё раз.')
+    const text = JSON.stringify({ js: r.js, css: r.css })
+    let end = offset + 64000
+    // Avoid splitting a UTF-16 surrogate pair across JSON-RPC responses.
+    if (/[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--
+    const chunk = text.slice(offset, end)
+    return reply({ ...info, chunk, more: offset + chunk.length < text.length })
+  },
+)
+registerAppResource(server, 'Session Explorer', UI, {}, async () => ({
+  contents: [
+    {
+      uri: UI,
+      mimeType: RESOURCE_MIME_TYPE,
+      text: page(release()),
+      _meta: { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] } } },
+    },
+  ],
+}))
+await server.connect(new StdioServerTransport())

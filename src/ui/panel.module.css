@@ -1,0 +1,57 @@
+.root {
+  color-scheme: light;
+  --bg: #fff;
+  --text: #202329;
+  --sub: #5c6470;
+  --rule: #e4e6eb;
+  --soft: #f6f7f9;
+  --hover: #eff1f5;
+  --blue: #285fc6;
+  --violet: #8251ab;
+  --orange: #ab560a;
+  --green: #11764c;
+  --red: #be3939;
+  --select: #edf3ff;
+  --mono: 'SFMono-Regular', Menlo, Consolas, monospace;
+  height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    13px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+:global(html[data-theme='dark']) .root {
+  color-scheme: dark;
+  --bg: #1e1f21;
+  --text: #efeff2;
+  --sub: #afb4bf;
+  --rule: #35373b;
+  --soft: #25272a;
+  --hover: #303236;
+  --blue: #90b6ff;
+  --violet: #c3a1eb;
+  --orange: #ffad63;
+  --green: #67ce9b;
+  --red: #ff8989;
+  --select: #25354e;
+}
+@media (prefers-color-scheme: dark) {
+  :global(html:not([data-theme])) .root {
+    color-scheme: dark;
+    --bg: #1e1f21;
+    --text: #efeff2;
+    --sub: #afb4bf;
+    --rule: #35373b;
+    --soft: #25272a;
+    --hover: #303236;
+    --blue: #90b6ff;
+    --violet: #c3a1eb;
+    --orange: #ffad63;
+    --green: #67ce9b;
+    --red: #ff8989;
+    --select: #25354e;
+  }
+}

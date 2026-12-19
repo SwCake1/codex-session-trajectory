@@ -1,0 +1,117 @@
+import { useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import type { Entry } from '../model'
+import { ms, time, failed } from './format'
+export type Range = [number, number]
+const lane = (e: Entry) =>
+  e.kind === 'tool' ? 2 : ['assistant', 'reasoning', 'compaction'].includes(e.kind) ? 1 : 0
+export function projectTime(events: Entry[], timed: boolean) {
+  const spans = events.flatMap((e, i) => {
+    const start =
+      e.kind === 'turn'
+        ? e.at
+        : (e.start ?? (e.end != null && e.duration != null ? e.end - e.duration : e.at))
+    if (timed && start == null) return []
+    // Turn duration is a container, not another operation on the input lane.
+    const a = timed ? start! : i
+    const b = timed ? a + (e.kind === 'turn' ? 0 : (e.duration ?? 0)) : a + 1
+    return [{ e, a, b, lane: lane(e) }]
+  })
+  const min = spans.reduce((n, s) => Math.min(n, s.a), Infinity)
+  const max = spans.reduce((n, s) => Math.max(n, s.b), -Infinity)
+  const pct = (v: number) => (100 * (v - min)) / Math.max(max - min, 1)
+  return spans.map((s) => ({ ...s, left: pct(s.a), right: pct(s.b) }))
+}
+interface Props {
+  spans: ReturnType<typeof projectTime>
+  range?: Range
+  select: (key: string) => void
+  selected?: string
+  filter: (r?: Range) => void
+}
+export function Timeline({ spans, range, selected, select, filter }: Props) {
+  const [drag, setDrag] = useState<Range>()
+  const start = useRef<number>()
+  const target = useRef<string>()
+  const focus = drag ?? range
+  const pct = (el: HTMLElement, x: number) =>
+    Math.min(100, Math.max(0, ((x - el.getBoundingClientRect().left) / el.clientWidth) * 100))
+  return (
+    <section className="timeline" aria-label="Шкала событий" data-help="timeline">
+      <div className="lanes">
+        {['Input', 'Model', 'Tools'].map((name, i) => (
+          <span key={i} data-help={['laneInput', 'laneModel', 'tool'][i]}>
+            {name}
+          </span>
+        ))}
+      </div>
+      <div
+        className="plot"
+        onPointerDown={(ev) => {
+          if (ev.altKey || ev.button !== 0) return
+          target.current =
+            (ev.target as Element).closest('[data-record]')?.getAttribute('data-record') ?? undefined
+          start.current = pct(ev.currentTarget, ev.clientX)
+          ev.currentTarget.setPointerCapture(ev.pointerId)
+        }}
+        onPointerMove={(ev) => {
+          const a = start.current
+          if (a == null) return
+          const b = pct(ev.currentTarget, ev.clientX)
+          if (Math.abs(a - b) * ev.currentTarget.clientWidth > 300) setDrag([Math.min(a, b), Math.max(a, b)])
+        }}
+        onPointerUp={() => {
+          if (start.current == null) return
+          if (drag) filter(drag)
+          else if (target.current) select(target.current)
+          else filter()
+          start.current = undefined
+          setDrag(undefined)
+        }}
+        onPointerCancel={() => {
+          start.current = undefined
+          setDrag(undefined)
+        }}
+      >
+        <svg width="100%" height="56" aria-label="Протяните по шкале, чтобы выбрать диапазон">
+          {spans.map(({ e, left, right, lane: l }, index) => {
+            const start = e.kind === 'turn' && e.end === undefined
+            const picked = e.key === selected
+            return (
+              <g key={e.key} data-help={e.kind} data-record={e.key}>
+                {start && index > 0 && (
+                  <line x1={left + '%'} x2={left + '%'} y1="0" y2="56" className="boundary" />
+                )}
+                <rect
+                  x={Math.min(99.5, left) + '%'}
+                  y={l * 18 + 4}
+                  rx={1.5}
+                  height={11}
+                  className={
+                    ['inputBar', 'modelBar', 'toolBar'][l] +
+                    (failed(e) ? ' failBar' : '') +
+                    (picked ? ' marked' : '')
+                  }
+                  style={{ width: 'max(3px, calc(' + (right - left) + '% - 1.5px))' }}
+                >
+                  <title>
+                    {e.label + ' · ' + time(e.at) + (e.duration != null ? ' · ' + ms(e.duration) : '')}
+                  </title>
+                </rect>
+              </g>
+            )
+          })}
+        </svg>
+        {focus && (
+          <div className="brush" style={{ left: focus[0] + '%', width: focus[1] - focus[0] + '%' }} />
+        )}
+        {!spans.length && <span className="noTime">Нет временных меток</span>}
+      </div>
+      {range && (
+        <button title="Сбросить диапазон" onClick={() => filter()}>
+          <X size={14} />
+        </button>
+      )}
+    </section>
+  )
+}

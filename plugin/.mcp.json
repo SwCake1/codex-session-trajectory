@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "codex-session-explorer": {
+      "command": "node",
+      "args": ["./dist/server.mjs"],
+      "cwd": ".",
+      "env_vars": ["CODEX_HOME"]
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "codex-session-explorer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "vitest run",
+    "test:ui": "node scripts/ui-test.mjs",
+    "check": "npm run build && npm test && npm run test:ui",
+    "start": "node build/plugins/codex-session-explorer/dist/server.mjs",
+    "test:codex": "node scripts/codex-smoke.mjs",
+    "format": "prettier --write src scripts tests",
+    "deploy:local": "npm run build && node scripts/deploy.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@tanstack/react-virtual": "^3.13.0",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "esbuild": "^0.28.1",
+    "playwright-core": "^1.65.0",
+    "prettier": "^3.9.10",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.6",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,58 @@
+// Real Codex CLI in a throwaway environment. No model turns, user config or journal access.
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import assert from 'node:assert/strict'
+const tmp = await mkdtemp(join(tmpdir(), 'explorer-cli-'))
+const options = { env: { CODEX_HOME: tmp, HOME: tmp, PATH: process.env.PATH }, cwd: tmp }
+const cli = (...args) => execFileSync('codex', args, options).toString()
+let child
+try {
+  cli('plugin', 'marketplace', 'add', resolve('build'))
+  cli('plugin', 'add', 'codex-session-explorer@session-explorer-local')
+  const list = JSON.parse(cli('plugin', 'list', '--json', '--marketplace', 'session-explorer-local'))
+  assert.equal(list.installed[0].enabled, true)
+  console.log('Plugin loaded into isolated marketplace')
+  child = spawn('codex', ['app-server'], { ...options, stdio: ['pipe', 'pipe', 'ignore'] })
+  const requests = new Map()
+  const rl = createInterface({ input: child.stdout })
+  rl.on('line', (line) => {
+    const msg = JSON.parse(line)
+    requests.get(msg.id)?.(msg)
+  })
+  let id = 0
+  const send = (data) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...data }) + '\n')
+  const request = (method, params) =>
+    new Promise((ok, fail) => {
+      const key = ++id
+      const timeout = setTimeout(() => fail(Error('No response to ' + method)), 18000)
+      requests.set(key, (res) => {
+        clearTimeout(timeout)
+        requests.delete(key)
+        if (res.error) fail(Error(res.error.message))
+        else ok(res.result)
+      })
+      send({ id: key, method, params })
+    })
+  await request('initialize', {
+    clientInfo: { name: 'session_explorer_test', version: '0.1.0' },
+    capabilities: { experimentalApi: true },
+  })
+  send({ method: 'initialized' })
+  const result = await request('mcpServerStatus/list', {})
+  const server = result.data.find((s) => s.name.includes('session-explorer'))
+  if (!server) throw Error('Server missing. Listed servers: ' + result.data.map((s) => s.name).join(','))
+  console.log(server.name, Object.keys(server.tools))
+  const tool = server.tools.open_session_explorer
+  assert.equal(tool?._meta?.['openai/ui']?.entrypoints?.[0]?.type, 'thread')
+  console.log('Codex app-server discovered thread entrypoint')
+} finally {
+  if (child) {
+    child.stdin.end()
+    child.kill()
+    await new Promise((resolve) => child.once('exit', resolve))
+  }
+  await rm(tmp, { recursive: true, force: true })
+}
