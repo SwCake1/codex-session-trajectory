@@ -28,6 +28,7 @@ export interface Entry {
   kind: Kind
   label: string
   preview: string
+  toolIcon?: 'terminal' | 'read' | 'edit' | 'image' | 'search' | 'agent' | 'wait'
   turn?: number
   model?: string
   at?: number

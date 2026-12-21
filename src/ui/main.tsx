@@ -5,8 +5,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
-  Activity,
-  AlertCircle,
   ArrowUp,
   BookOpen,
   CheckCircle2,
@@ -17,20 +15,13 @@ import {
   CircleDashed,
   Clock3,
   Coins,
-  Compass,
   CornerDownRight,
-  FileText,
   FolderArchive,
-  Info,
   Layers,
   LoaderCircle,
   RefreshCw,
   Search,
-  Settings2,
-  Sparkles,
   SquareTerminal,
-  UserRound,
-  Workflow,
   X,
   XCircle,
 } from 'lucide-react'
@@ -47,24 +38,11 @@ import {
 import { start, call } from './bridge'
 import { Help, modifier } from './help'
 import { time, fmt, labels, ms, matches, failed, success, status } from './format'
+import { EventIcon } from './EventIcon'
 import { Inspector, Pane, SessionInfo } from './Inspector'
 import { projectTime, Timeline } from './Timeline'
 import styles from './panel.module.css'
 
-const icons = {
-  tool: SquareTerminal,
-  user: UserRound,
-  assistant: Sparkles,
-  usage: Coins,
-  reasoning: Compass,
-  context: Info,
-  turn: Activity,
-  agent: Workflow,
-  other: FileText,
-  error: AlertCircle,
-  system: Settings2,
-  compaction: FolderArchive,
-}
 type Loaded = Extract<Reply, { state: 'session' }>
 function Empty({ message, onLoad }: { message: string; onLoad: (value: Loaded) => void }) {
   const [id, set] = useState('')
@@ -115,8 +93,7 @@ function Empty({ message, onLoad }: { message: string; onLoad: (value: Loaded) =
   )
 }
 function EventRow({ e, selected, choose }: { e: Entry; selected: boolean; choose: () => void }) {
-  const Icon = icons[e.kind],
-    tool = e.kind === 'tool'
+  const tool = e.kind === 'tool'
   const Status = failed(e) ? XCircle : success(e) ? CheckCircle2 : CircleDashed
   const showLabel = !['user', 'assistant'].includes(e.kind) || !e.preview
   return (
@@ -129,9 +106,7 @@ function EventRow({ e, selected, choose }: { e: Entry; selected: boolean; choose
     >
       <time data-help="timestamp">{time(e.at)}</time>
       {e.parent && <CornerDownRight size={12} data-help="subcalls" />}
-      <i>
-        <Icon size={14} />
-      </i>
+      <EventIcon kind={e.kind} toolIcon={e.toolIcon} />
       {showLabel && <span className="label">{e.label}</span>}
       {e.preview && (
         <span className="preview" data-help={e.kind}>
