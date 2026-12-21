@@ -50,6 +50,9 @@ export const labels: Record<Kind, string> = {
   reasoning: 'Рассуждение',
   context: 'Контекст',
   tool: 'Инструмент',
+  review: 'Автопроверка',
+  settings: 'Настройки',
+  environment: 'Окружение',
   error: 'Ошибка',
   usage: 'Токены',
   system: 'Система',
@@ -77,9 +80,39 @@ export function matches(e: Entry, q: string) {
           return d[1] === '>' ? e.duration > target : e.duration < target
         }
       }
-      return [e.label, e.preview, e.call, e.kind, labels[e.kind], e.model, e.status]
+      return [
+        e.label,
+        e.preview,
+        e.searchPreview,
+        ...(e.subtypes ?? []),
+        ...(e.mentions ?? []),
+        e.call,
+        e.kind,
+        labels[e.kind],
+        e.model,
+        e.status,
+      ]
         .join(' ')
         .toLowerCase()
         .includes(term)
     })
+}
+
+export function compactTokens(n?: number) {
+  if (n == null) return '—'
+  if (n < 1000) return String(n)
+  if (n < 999500) return +(n / 1000).toFixed(n < 10000 ? 1 : 0) + 'K'
+  if (n < 999950000) return (n / 1e6).toFixed(1) + 'M'
+  return (n / 1e9).toFixed(1) + 'B'
+}
+
+export function cacheStats({ input_tokens: input, cached_input_tokens: cached }: Usage) {
+  if (input == null || cached == null || cached > input || cached < 0)
+    return { fresh: undefined, rate: '—', ratio: '—' }
+  const fresh = input - cached
+  return {
+    fresh,
+    rate: input ? ((100 * cached) / input).toFixed(1) + '%' : '—',
+    ratio: fresh ? (cached / fresh).toFixed(1) + '×' : '—',
+  }
 }

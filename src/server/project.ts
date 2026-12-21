@@ -1,7 +1,20 @@
-import type { Detail, Entry, JsonMap, Kind, Summary, Turn, Usage } from '../model'
+import { imageViewParts, messageParts } from './images'
+import { presentUserMessage } from './userMessage'
+import { toolPreview } from './toolPreview'
+import {
+  guardian,
+  settingsPreview,
+  worldPreview,
+  additionalToolsPreview,
+  type DescribeEvent,
+} from './eventPreview'
+import type { Compaction, Detail, Entry, JsonMap, Kind, RequestInput, Summary, Turn, Usage } from '../model'
 import type { History, Source } from './files'
 
 interface Data {
+  describeEvent?: DescribeEvent
+  message?: ReturnType<typeof messageParts>
+  request?: string
   sources: Source[]
   preview?: string
   payload?: unknown
@@ -107,7 +120,15 @@ function pick(p: JsonMap, ...keys: string[]) {
 }
 export function describe(d: Data): Detail {
   const format = (v: unknown) => (v === undefined ? undefined : clip(render(v), 24000))
+  let remaining = 48000
   return {
+    structured: d.describeEvent?.((value) => {
+      if (remaining <= 0) return '…'
+      const text = clip(render(value), Math.min(remaining, 6000))
+      remaining -= text.length
+      return text
+    }),
+    parts: d.message?.parts,
     source: d.sources.map(
       ({ raw: r, file, line }) =>
         file +
@@ -119,6 +140,7 @@ export function describe(d: Data): Detail {
     ),
     raw: clip(d.sources.map((s) => render(s.raw)).join('\n\n'), 32000),
     preview: format(d.preview),
+    request: format(d.request),
     payload: format(d.payload),
     result: format(d.result),
     schema: format(d.schema),
@@ -158,6 +180,8 @@ const endTypes = [
   'turn_failed',
 ]
 const started = ['task_started', 'turn_started']
+const summaryIntro =
+  'Another language model started to solve this problem and produced a summary of its thinking process. You also have access to the state of the tools that were used by that language model. Use this to build on the work that has already been done and avoid duplicating work. Here is the summary produced by the other language model, use the information in this summary to assist with your own analysis:'
 
 export function project(history: History): Snapshot {
   const { meta: m, archived, records } = history
@@ -214,10 +238,14 @@ export function project(history: History): Snapshot {
     if (item && ['item_started', 'item_completed'].includes(r.payload.type) && item.id)
       canonical.add(String(item.id))
   }
+  let lastMention: { index: number; raw: string; entry: Entry; origin: string } | undefined
   const seenMessages = new Map<string, { entry: Entry; origin: string }>()
   const answered = new Set<number>()
   const beforeUsage = new Map<number, Usage>()
   let previous: Usage | undefined
+  let lastInput: RequestInput | undefined
+  let pending: Compaction | undefined
+  let previousSettings: JsonMap | undefined
   for (const [index, source] of records.entries()) {
     const r = source.raw,
       p = r.payload
@@ -240,7 +268,18 @@ export function project(history: History): Snapshot {
       isEnd = endTypes.includes(type)
     const isMsg = type === 'user_message' || (type === 'message' && a.role === 'user')
     const id = str(a.call_id) ?? str(a.callId) ?? str(a.id) ?? str(a.invocation?.call_id)
-    if (!wrapped && origin === 'response_item' && id && canonical.has(id) && !tools.has(type)) continue
+    const containsImage =
+      isMsg && Array.isArray(a.content) && a.content.some((v: JsonMap) => v?.type === 'input_image')
+    if (
+      !wrapped &&
+      origin === 'response_item' &&
+      id &&
+      canonical.has(id) &&
+      !tools.has(type) &&
+      type !== 'additional_tools' &&
+      !containsImage
+    )
+      continue
     let turn = turnId ? byId.get(turnId) : active
     if (type === 'session_meta') turn = undefined
     else if (isStart || (turnId && !turn) || (!turn && (isMsg || type === 'turn_context' || isEnd))) {
@@ -250,7 +289,8 @@ export function project(history: History): Snapshot {
       active = turn = newTurn()
     }
     if (turn && !beforeUsage.has(turn.number)) beforeUsage.set(turn.number, previous ?? {})
-    const model = str(p.model) ?? str(a.model)
+    const review = type === 'raw_response_completed' ? guardian(a) : undefined
+    const model = review ? undefined : (str(p.model) ?? str(a.model))
     if (model) {
       models.delete(model)
       models.add(model)
@@ -326,6 +366,19 @@ export function project(history: History): Snapshot {
       const totals = usage(p.thread_token_usage ?? p.info?.total_token_usage)
       const single = usage(p.usage ?? p.info?.last_token_usage)
       const direct = usage(p.turn_token_usage)
+      // token_count can repeat the last request or reset to zero just after compaction.
+      // Keep all events in the list, but don't compare those snapshots or cumulative totals.
+      const repeat =
+        !p.usage && totals?.total_tokens != null && totals.total_tokens === previous?.total_tokens
+      if (single && !repeat && (single.input_tokens || single.output_tokens || single.total_tokens)) {
+        lastInput = {
+          input_tokens: single.input_tokens,
+          cached_input_tokens: single.cached_input_tokens,
+          turn: turn?.number,
+        }
+        if (pending) pending.after = lastInput
+        pending = undefined
+      }
       if (totals) {
         tokens = totals
         tokenBasis = p.thread_token_usage ? 'thread_token_usage' : 'total_token_usage'
@@ -451,15 +504,28 @@ export function project(history: History): Snapshot {
         e.status = 'completed'
       else if ((outputOnly || terminal) && (!e.status || /^(in_progress|running)$/i.test(e.status)))
         e.status = d.result === undefined ? undefined : 'result'
-      const parsed = parse(d.payload)
-      const command = Array.isArray(parsed?.command) ? parsed.command.join(' ') : parsed?.command
-      const input = brief(parsed?.cmd ?? command ?? parsed?.query ?? parsed ?? '')
-      const output = brief(d.result ?? '')
-      e.preview = clip([input, output].filter(Boolean).join(' → '))
       continue
     }
     if (['compacted', 'context_compaction', 'context_compacted'].includes(type)) {
-      add('compaction', 'Сжатие контекста', str(a.message) ?? '')
+      const message = str(a.message) ?? ''
+      if (type === 'compacted' || message || Array.isArray(a.replacement_history)) {
+        pending = {
+          window: Number.isSafeInteger(a.window_number) ? num(a.window_number) : undefined,
+          items: Array.isArray(a.replacement_history) ? a.replacement_history.length : undefined,
+          before: lastInput,
+        }
+        lastInput = undefined
+        const e = add('compaction', 'Сжатие контекста', message, { compaction: pending })
+        if (message.startsWith(summaryIntro + '\n')) {
+          const body = message.slice(summaryIntro.length).trimStart()
+          if (body) {
+            details.get(e.key)!.request = body
+            e.preview = brief(body)
+          }
+        }
+      } else {
+        add('compaction', evt === 'item_started' ? 'Начато сжатие контекста' : 'Сжатие завершено')
+      }
       continue
     }
     if (type === 'reasoning' || type === 'agent_reasoning' || type === 'agent_reasoning_raw_content') {
@@ -475,6 +541,38 @@ export function project(history: History): Snapshot {
       }
       continue
     }
+    if (review) {
+      const e = add('review', 'Автопроверка', review.model, {
+        model: review.model,
+        turn: byId.get(review.parent)?.number,
+        tokens: usage(a.token_usage),
+        searchPreview: type,
+      })
+      details.get(e.key)!.describeEvent = review.describe
+      continue
+    }
+    if (type === 'thread_settings_applied' || type === 'world_state' || type === 'additional_tools') {
+      const info =
+        type === 'thread_settings_applied'
+          ? settingsPreview(a.thread_settings, previousSettings)
+          : type === 'world_state'
+            ? worldPreview(a)
+            : additionalToolsPreview(a.tools)
+      if (type === 'thread_settings_applied') previousSettings = info ? a.thread_settings : undefined
+      if (info) {
+        const e = add(
+          type === 'thread_settings_applied' ? 'settings' : 'environment',
+          info.label,
+          info.preview,
+          {
+            subtypes: info.subtypes,
+            searchPreview: type,
+          },
+        )
+        details.get(e.key)!.describeEvent = info.describe
+        continue
+      }
+    }
     const role = type === 'message' ? a.role : type
     const kind: Kind = isMsg
       ? 'user'
@@ -489,11 +587,23 @@ export function project(history: History): Snapshot {
               : 'other'
     const value = blocks(a.content ?? a.message ?? a.text ?? a.fragments) || str(a.agent_path) || ''
     if (turn && kind === 'assistant') answered.add(turn.number)
+    const mention = kind === 'user' ? presentUserMessage(a) : undefined
+    const pair =
+      mention &&
+      lastMention &&
+      lastMention.index === index - 1 &&
+      turn &&
+      lastMention.entry.turn === turn.number &&
+      lastMention.origin !== origin &&
+      lastMention.raw === mention.raw &&
+      lastMention.entry
     const signature = [turn?.number, kind, value].join('|')
     const twin = seenMessages.get(signature)
     const existing =
-      (wrapped && id && items.get(id)) ||
-      (value &&
+      ((wrapped || containsImage) && id && items.get(id)) ||
+      pair ||
+      (!mention &&
+        value &&
         ['user', 'assistant'].includes(kind) &&
         twin &&
         twin.origin !== origin &&
@@ -517,13 +627,25 @@ export function project(history: History): Snapshot {
     if (existing) {
       const d = details.get(e.key)!
       if (d.sources.length < 8) d.sources.push(source)
-      if (value) {
+      if (value && !d.message?.pictures.some((p) => p.url)) {
         e.preview = brief(value)
         d.preview = value
       }
     }
-    if (wrapped && id) items.set(id, e)
-    if (value && ['user', 'assistant'].includes(kind)) seenMessages.set(signature, { entry: e, origin })
+    if (kind === 'user') {
+      const d = details.get(e.key)!
+      const message = messageParts(a, mention)
+      if (message && (!d.message || message.pictures.some((p) => p.url))) d.message = message
+    }
+    if (mention) {
+      e.preview = brief(mention.request || mention.names.join(', '))
+      e.mentions = mention.names
+      details.get(e.key)!.request = mention.request
+      lastMention = pair ? undefined : { index, raw: mention.raw, entry: e, origin }
+    }
+    if ((wrapped || containsImage) && id) items.set(id, e)
+    if (!mention && value && ['user', 'assistant'].includes(kind))
+      seenMessages.set(signature, { entry: e, origin })
     e.contentTokens = num(p.content_token_count) ?? e.contentTokens
     if (wrapped) {
       e.start ??= milliseconds(p.started_at_ms) ?? (evt === 'item_started' ? at : undefined)
@@ -533,6 +655,26 @@ export function project(history: History): Snapshot {
     }
   }
   for (const e of events) {
+    if (e.kind === 'tool') {
+      const d = details.get(e.key)!
+      const parsed = parse(d.payload)
+      if (e.label === 'image_view' || e.label === 'view_image') {
+        d.message = imageViewParts(parsed?.path ?? parsed?.file_path ?? parsed?.filePath)
+      }
+      const command = Array.isArray(parsed?.command) ? parsed.command.join(' ') : parsed?.command
+      const input = brief(parsed?.cmd ?? command ?? parsed?.query ?? parsed ?? '')
+      const output = brief(d.result ?? '')
+      const original = clip([input, output].filter(Boolean).join(' → '))
+      const summary = toolPreview(e.label, parsed)
+      const picture = d.message?.parts[0]
+      e.preview =
+        picture?.type === 'image' ? brief(picture.name) : summary ? brief(summary.preview) : original
+      if (summary) {
+        e.toolIcon = summary.toolIcon
+        e.lineCounts = summary.lineCounts
+        if (original !== e.preview) e.searchPreview = original
+      }
+    }
     if (e.parent && (!calls.has(e.parent) || e.call === e.parent)) {
       warnings.add('Некоторые связи вызовов не удалось проверить.')
       e.parent = undefined

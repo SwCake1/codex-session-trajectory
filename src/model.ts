@@ -3,6 +3,9 @@ export type Kind =
   | 'user'
   | 'assistant'
   | 'tool'
+  | 'review'
+  | 'settings'
+  | 'environment'
   | 'context'
   | 'turn'
   | 'reasoning'
@@ -23,12 +26,28 @@ export type Usage = Partial<
     number
   >
 >
+export interface RequestInput {
+  input_tokens?: number
+  cached_input_tokens?: number
+  turn?: number
+}
+export interface Compaction {
+  window?: number
+  items?: number
+  before?: RequestInput
+  after?: RequestInput
+}
 export interface Entry {
   key: string
   kind: Kind
   label: string
   preview: string
+  searchPreview?: string
+  subtypes?: string[]
   toolIcon?: 'terminal' | 'read' | 'edit' | 'image' | 'search' | 'agent' | 'wait'
+  lineCounts?: { added: number; removed: number }
+  compaction?: Compaction
+  mentions?: string[]
   turn?: number
   model?: string
   at?: number
@@ -72,7 +91,25 @@ export interface Summary {
   warnings: string[]
   events: Entry[]
 }
+export type PreviewPart =
+  | { type: 'text'; text: string }
+  | { type: 'image'; index: number; name: string; source: 'embedded' | 'local' | 'missing' }
+export type EventPreview =
+  | { type: 'review'; parent: string; response?: string; error?: string }
+  | {
+      type: 'settings'
+      initial: boolean
+      rows: { key: string; name: string; before?: string; after?: string; changed: boolean }[]
+    }
+  | { type: 'environment'; full: boolean; sections: { key: string; name: string; value: string }[] }
+  | {
+      type: 'additional_tools'
+      groups: { name: string; tools: { name: string; description?: string; schema?: string }[] }[]
+    }
 export interface Detail {
+  structured?: EventPreview
+  parts?: PreviewPart[]
+  request?: string
   raw: string
   source: string[]
   preview?: string
@@ -81,10 +118,12 @@ export interface Detail {
   schema?: string
 }
 export const defaultLayout = { width: 365, height: 330 }
-export type Layout = typeof defaultLayout
+export type Layout = typeof defaultLayout & { tokensOpen?: boolean }
 export const SAVE_LAYOUT = 'explorer_save_layout'
 export const BUILD = 'explorer_build'
+export const IMAGE = 'explorer_preview_image'
 export type Reply =
+  | { state: 'image'; chunk: string; more: boolean }
   | { state: 'build'; version: string; restart: boolean; chunk?: string; more?: boolean }
   | { state: 'saved' }
   | { state: 'unavailable'; message: string }

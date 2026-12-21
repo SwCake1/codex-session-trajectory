@@ -7,7 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
-import { BUILD, OPEN, DETAIL, READ, PAGE, UI, SAVE_LAYOUT, defaultLayout, type Reply } from '../model'
+import { BUILD, OPEN, DETAIL, IMAGE, READ, PAGE, UI, SAVE_LAYOUT, defaultLayout, type Reply } from '../model'
 import { uuid } from './files'
 import type { Snapshot } from './project'
 
@@ -20,11 +20,12 @@ const unavailable = (message: string) => reply({ state: 'unavailable', message }
 const stale = () => unavailable('Снимок больше недоступен. Обновите панель.')
 const pageSize = 320
 
-// Sandboxed MCP Apps may have no localStorage. Keep only panel dimensions outside logs.
+// Sandboxed MCP Apps may have no localStorage. Store the panel layout separately from session logs.
 const layoutFile = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'session-explorer-layout.json')
 const dimensions = z.strictObject({
   width: z.number().int().min(300).max(32768),
   height: z.number().int().min(160).max(32768),
+  tokensOpen: z.boolean().optional(),
 })
 function readLayout() {
   try {
@@ -39,7 +40,7 @@ function readLayout() {
 server.registerTool(
   SAVE_LAYOUT,
   {
-    title: 'Save Session Explorer panel dimensions',
+    title: 'Save Session Explorer layout',
     annotations: { ...annotations, readOnlyHint: false },
     inputSchema: dimensions.partial(),
     _meta: privateMeta,
@@ -57,7 +58,7 @@ server.registerTool(
       } catch {
         /* No temporary file. */
       }
-      return unavailable('Размер панели изменён только до закрытия. Не удалось сохранить настройки.')
+      return unavailable('Изменение действует до закрытия панели. Не удалось сохранить настройки.')
     }
   },
 )
@@ -155,6 +156,29 @@ server.registerTool(
     const snapshot = snapshots.get(handle)
     const d = snapshot?.details.get(key)
     return d && snapshot ? reply({ state: 'detail', detail: snapshot.engine.describe(d) }) : stale()
+  },
+)
+server.registerTool(
+  IMAGE,
+  {
+    title: 'Preview an attached image',
+    inputSchema: z.strictObject({
+      handle: z.string(),
+      key: z.string(),
+      index: z.number().int().min(0).max(63),
+      offset: z.number().int().nonnegative(),
+      local: z.boolean().default(false),
+    }),
+    annotations,
+    _meta: privateMeta,
+  },
+  async ({ handle, key, index, offset, local }) => {
+    const snapshot = snapshots.get(handle)
+    if (!snapshot) return stale()
+    const picture = snapshot.details.get(key)?.message?.pictures[index]
+    const result =
+      picture && (await snapshot.engine.imageChunk(picture, offset, local).catch(() => undefined))
+    return result ? reply({ state: 'image', ...result }) : unavailable('Изображение недоступно.')
   },
 )
 // Polls return only the build ID. The panel requests packaged UI chunks on explicit apply.

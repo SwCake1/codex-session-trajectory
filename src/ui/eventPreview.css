@@ -1,0 +1,69 @@
+.eventDetails {
+  font-size: 12px;
+}
+.eventDetails details {
+  margin-top: 5px;
+  border-top: 1px solid var(--rule);
+}
+.eventDetails summary {
+  padding: 7px 3px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.eventDetails summary::marker {
+  color: var(--sub);
+}
+.eventDetails summary span {
+  float: right;
+  color: var(--sub);
+}
+.eventDetails details details {
+  margin: 0 0 0 14px;
+  font-family: var(--mono);
+}
+.eventDetails details p {
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+  white-space: pre-wrap;
+  margin: 4px 0 8px;
+}
+.eventDetails pre {
+  background: var(--soft);
+  border-radius: 5px;
+  padding: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.settingsTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.settingsTable th,
+.settingsTable td {
+  padding: 6px 4px;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+.settingsTable th {
+  font-weight: 500;
+}
+.settingsTable tbody tr {
+  border-top: 1px solid var(--rule);
+}
+.settingsTable thead,
+.settingsTable td {
+  color: var(--sub);
+}
+.settingsTable th:first-child {
+  width: 35%;
+}
+.settingsTable td:last-child {
+  color: var(--text);
+}
+.settingsTable td:nth-child(3) {
+  color: var(--blue);
+  background: var(--select);
+}

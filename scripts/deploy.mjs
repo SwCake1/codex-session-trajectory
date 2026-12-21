@@ -20,6 +20,8 @@ async function replace(name, bytes) {
 const server = await readFile(join(src, 'server.mjs'))
 if (hash(server) !== launcher) throw Error('Incomplete build')
 const restart = hash(await readFile(join(dest, 'server.mjs'))) !== launcher
+const notices = '../THIRD_PARTY_NOTICES.txt'
+await replace(notices, await readFile(join(src, notices)))
 if (restart) await replace('server.mjs', server)
 await replace('release.json', release)
 console.log('Installed', hash(release).slice(0, 10), restart ? '— restart Codex' : '— ready for Apply')

@@ -1,4 +1,5 @@
 import './base.css'
+import { CompactionRow } from './Compaction'
 import { flushSync } from 'react-dom'
 import { Updates, type View } from './updates'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -6,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowUp,
+  ArrowDown,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -19,6 +21,7 @@ import {
   FolderArchive,
   Layers,
   LoaderCircle,
+  Paperclip,
   RefreshCw,
   Search,
   SquareTerminal,
@@ -31,16 +34,18 @@ import {
   SAVE_LAYOUT,
   defaultLayout,
   type Layout,
+  type Usage,
   type Entry,
   type Reply,
   type Turn,
 } from '../model'
 import { start, call } from './bridge'
 import { Help, modifier } from './help'
-import { time, fmt, labels, ms, matches, failed, success, status } from './format'
+import { time, fmt, cacheStats, compactTokens, labels, ms, matches, failed, success, status } from './format'
 import { EventIcon } from './EventIcon'
 import { Inspector, Pane, SessionInfo } from './Inspector'
 import { projectTime, Timeline } from './Timeline'
+import { TypeFilter, isHidden, setTypeVisible, type HiddenTypes } from './TypeFilter'
 import styles from './panel.module.css'
 
 type Loaded = Extract<Reply, { state: 'session' }>
@@ -92,6 +97,76 @@ function Empty({ message, onLoad }: { message: string; onLoad: (value: Loaded) =
     </div>
   )
 }
+function TokenStats({ tokens, expanded, toggle }: { tokens: Usage; expanded: boolean; toggle: () => void }) {
+  const { fresh, rate, ratio } = cacheStats(tokens)
+  const {
+    input_tokens: input,
+    output_tokens: output,
+    cached_input_tokens: cached,
+    reasoning_output_tokens: reasoning,
+  } = tokens
+  return (
+    <div className="tokenStrip">
+      <button className="tokenToggle" aria-expanded={expanded} aria-controls="tokenDetails" onClick={toggle}>
+        <span data-help="usage" title={'Всего токенов · ' + fmt(tokens.total_tokens)}>
+          Токены <b>{compactTokens(tokens.total_tokens)}</b>
+        </span>
+        <span className="tokenInput">
+          <span data-help="input_tokens" title={'Вход · ' + fmt(input)}>
+            <ArrowDown size={13} aria-label="Вход" />
+            <b>{compactTokens(input)}</b>
+          </span>
+          <span className="tokenDetails" id="tokenDetails" hidden={!expanded}>
+            <span data-help="uncached" title={'Вход без кэша · ' + fmt(fresh)}>
+              Входящие <b>{compactTokens(fresh)}</b>
+            </span>
+            <span data-help="cached_input_tokens" title={fmt(cached)}>
+              Из кэша <b>{compactTokens(cached)}</b>
+            </span>
+          </span>
+          {expanded && (
+            <span data-help="cache_rate" title="Доля входных токенов из кэша">
+              <b>{rate}</b>
+            </span>
+          )}
+          <span data-help="cache_ratio" title="Из кэша / без кэша">
+            {!expanded && 'Кэш '}
+            <b>{ratio}</b>
+          </span>
+          <ChevronRight size={13} aria-hidden />
+        </span>
+        <span
+          data-help="output_tokens"
+          title={
+            'Выход · ' + fmt(output) + (reasoning != null ? ' · Из них на рассуждения ' + fmt(reasoning) : '')
+          }
+        >
+          <ArrowUp size={13} aria-label="Выход" />
+          <b>{compactTokens(output)}</b>
+        </span>
+        {expanded && reasoning != null && (
+          <span data-help="reasoning_output_tokens" title={'Из выходных · ' + fmt(reasoning)}>
+            Рассуждения <b>{compactTokens(reasoning)}</b>
+          </span>
+        )}
+      </button>
+    </div>
+  )
+}
+function Attachments({ names }: { names?: string[] }) {
+  if (!names?.length) return null
+  return (
+    <span
+      className="attachments"
+      title={names.join('\n')}
+      aria-label={'Вложения: ' + names.join(', ')}
+      data-help="attachments"
+    >
+      <Paperclip size={13} />
+      {names.length}
+    </span>
+  )
+}
 function EventRow({ e, selected, choose }: { e: Entry; selected: boolean; choose: () => void }) {
   const tool = e.kind === 'tool'
   const Status = failed(e) ? XCircle : success(e) ? CheckCircle2 : CircleDashed
@@ -107,10 +182,33 @@ function EventRow({ e, selected, choose }: { e: Entry; selected: boolean; choose
       <time data-help="timestamp">{time(e.at)}</time>
       {e.parent && <CornerDownRight size={12} data-help="subcalls" />}
       <EventIcon kind={e.kind} toolIcon={e.toolIcon} />
-      {showLabel && <span className="label">{e.label}</span>}
-      {e.preview && (
-        <span className="preview" data-help={e.kind}>
-          {e.preview}
+      <Attachments names={e.mentions} />
+      {e.compaction && <CompactionRow data={e.compaction} />}
+      {!e.compaction && showLabel && (
+        <span className="label" title={tool ? e.label : undefined}>
+          {e.label}
+        </span>
+      )}
+      {!e.compaction && e.preview && (
+        <span
+          className="preview"
+          data-help={e.kind}
+          title={tool || e.kind === 'usage' ? e.preview : undefined}
+        >
+          {e.kind === 'usage' && e.tokens?.total_tokens != null
+            ? compactTokens(e.tokens.total_tokens)
+            : e.preview}
+        </span>
+      )}
+      {e.lineCounts && (
+        <span className="lineCounts" title="Строки в патче">
+          {e.lineCounts.added > 0 && <span className="ok">+{e.lineCounts.added}</span>}
+          {e.lineCounts.removed > 0 && <span className="bad">−{e.lineCounts.removed}</span>}
+        </span>
+      )}
+      {e.kind === 'review' && e.tokens?.total_tokens != null && (
+        <span className="elapsed" data-help="review" title={fmt(e.tokens.total_tokens)}>
+          {compactTokens(e.tokens.total_tokens)}
         </span>
       )}
       {tool && (
@@ -138,41 +236,53 @@ type Row = {
   closed?: boolean
   count?: number
   tools?: number
-  prompt?: string
+  prompt?: Entry
 }
 function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
   const [snapshot, set] = useState(initial)
   const { data, handle, before, count } = snapshot
   const [busy, wait] = useState(false),
     [error, notify] = useState('')
-  const [layout, setLayout] = useState(initial.layout ?? defaultLayout)
+  const [layout, setLayout] = useState<Layout>(initial.layout ?? defaultLayout)
   function resize(patch: Partial<Layout>) {
     setLayout((old) => ({ ...old, ...patch }))
     call(SAVE_LAYOUT, patch).catch((ex) => notify(ex.message))
   }
   const [timed, duration] = useState(restore?.timed ?? true)
-  const [preferredTab, changeTab] = useState(restore?.preferredTab ?? 'Summary')
+  const [preferredTab, changeTab] = useState(restore?.preferredTab ?? 'Preview')
   const [selected, pick] = useState(restore?.selected)
   const [q, search] = useState(restore?.q ?? '')
+  const [hidden, setHidden] = useState<HiddenTypes>(restore?.hidden ?? new Map())
   const [range, filter] = useState(restore?.range)
   const [folded, fold] = useState(restore?.folded ?? new Set<number>())
-  const [calls, hideCalls] = useState(restore?.calls ?? false),
-    [sub, hideSub] = useState(restore?.sub ?? false)
+  const [sub, hideSub] = useState(restore?.sub ?? false)
   const [jump, go] = useState<string>()
   const scroller = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null)
   const scrollBefore = useRef<{ key: string; offset: number }>()
   const spans = useMemo(() => projectTime(data.events, timed), [data.events, timed])
+  const visibleSpans = useMemo(
+    () => (hidden.size ? spans.filter((s) => !isHidden(hidden, s.e)) : spans),
+    [spans, hidden],
+  )
+  const visibleEvents = useMemo(
+    () => (hidden.size ? data.events.filter((e) => !isHidden(hidden, e)) : data.events),
+    [data.events, hidden],
+  )
   const chosen = data.events.find((e) => e.key === selected)
+  function changeTypes(next: HiddenTypes) {
+    if (chosen && isHidden(next, chosen)) pick(undefined)
+    setHidden(next)
+  }
   const groups = useMemo(() => {
     const turns = new Map<number, Entry[]>()
-    for (const e of data.events) {
+    for (const e of visibleEvents) {
       if (!e.turn) continue
       if (!turns.has(e.turn)) turns.set(e.turn, [])
       turns.get(e.turn)!.push(e)
     }
     return turns
-  }, [data.events])
+  }, [visibleEvents])
   const collapsed = groups.size > 0 && Array.from(groups.keys()).every((k) => folded.has(k))
   const filtering = Boolean(range || q.trim())
   const rows = useMemo(() => {
@@ -180,7 +290,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
       range && new Set(spans.filter((s) => s.left <= range[1] && s.right >= range[0]).map((s) => s.e.key))
     const result: Row[] = []
     const added = new Set<number>()
-    for (const e of data.events) {
+    for (const e of visibleEvents) {
       if ((inRange && !inRange.has(e.key)) || (q.trim() && !matches(e, q))) continue
       if (e.turn) {
         const group = groups.get(e.turn)!
@@ -193,16 +303,16 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
             closed,
             count: group.length,
             tools: group.filter((v) => v.kind === 'tool').length,
-            prompt: group.find((v) => v.kind === 'user')?.preview,
+            prompt: group.find((v) => v.kind === 'user'),
           })
         }
         if (closed) continue
       }
-      if (!filtering && e.kind === 'tool' && (calls || (sub && e.parent))) continue
+      if (!filtering && sub && e.kind === 'tool' && e.parent) continue
       result.push({ key: e.key, event: e })
     }
     return result
-  }, [q, range, spans, groups, folded, filtering, calls, sub, data])
+  }, [q, range, spans, groups, folded, filtering, sub, data, visibleEvents])
   const virtual = useVirtualizer({
     count: rows.length,
     initialOffset: restore?.scroll ?? 0,
@@ -229,12 +339,13 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     observer.observe(el)
     return () => observer.disconnect()
   }, [selected, rows, virtual])
-  const tools = data.events.filter((e) => e.kind === 'tool')
+  const tools = visibleEvents.filter((e) => e.kind === 'tool')
   const available = tools.some((e) => e.parent)
   const focus = (id: string) => {
     const e = data.events.find((v) => v.key === id)
     if (!e) return
     if (!rows.some((r) => r.key === id)) {
+      if (isHidden(hidden, e)) setHidden(setTypeVisible(hidden, e.kind, true, e.subtypes?.[0] ?? e.label))
       search('')
       filter(undefined)
       fold((old) => {
@@ -242,10 +353,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
         if (e.turn) next.delete(e.turn)
         return next
       })
-      if (e.kind === 'tool') {
-        hideCalls(false)
-        if (e.parent) hideSub(false)
-      }
+      if (e.kind === 'tool' && e.parent) hideSub(false)
     }
     pick(id)
     go(id)
@@ -257,7 +365,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     go(undefined)
   }, [rows, jump])
   useEffect(() => {
-    if (before > 0) virtual.scrollToIndex(rows.length - 1, { align: 'end' })
+    if (before > 0 && rows.length && !restore) virtual.scrollToIndex(rows.length - 1, { align: 'end' })
   }, [])
   useEffect(() => {
     const pos = scrollBefore.current
@@ -277,7 +385,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
         e.preventDefault()
         input.current?.focus()
       }
-      if (e.target === input.current || (e.target as Element)?.closest('aside,.popover')) return
+      if (e.target === input.current || (e.target as Element)?.closest('aside,.popover,.typeFilter')) return
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         const dir = e.key === 'ArrowUp' ? -1 : 1
         let idx = rows.findIndex((r) => r.event?.key === selected)
@@ -342,8 +450,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
       act: () => fold(collapsed ? new Set() : new Set(groups.keys())),
       no: !groups.size,
     },
-    { name: 'Calls', on: calls, act: () => hideCalls(!calls), no: !tools.length },
-    { name: 'Subcalls', on: sub, act: () => hideSub(!sub), no: !available || calls },
+    { name: 'Subcalls', on: sub, act: () => hideSub(!sub), no: !available },
   ]
   const numbers = rows.filter((r) => r.event).length
   return (
@@ -359,7 +466,6 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           <Layers size={16} />
           <strong>Сессия</strong>
           <code>{data.id.slice(0, 8)}</code>
-          <ChevronDown size={13} />
         </button>
         <span className="modelName" data-help="model" title={data.models.join(', ')}>
           {data.models.at(-1) ?? 'Модель неизвестна'}
@@ -392,9 +498,9 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           timed,
           selected,
           q,
+          hidden,
           range,
           folded,
-          calls,
           sub,
           scroll: scroller.current?.scrollTop ?? 0,
         })}
@@ -404,11 +510,17 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           Ходы <b>{data.turns.length}</b>
         </span>
         <span data-help="calls">
-          {before ? 'Вызовы на экране' : 'Вызовы'} <b>{tools.length}</b>
+          {before || hidden.size ? 'Вызовы на экране' : 'Вызовы'} <b>{tools.length}</b>
         </span>
-        <span data-help="usage">
-          Токены <b>{fmt(data.tokens?.total_tokens)}</b>
-        </span>
+        {data.tokens ? (
+          <TokenStats
+            tokens={data.tokens}
+            expanded={layout.tokensOpen ?? false}
+            toggle={() => resize({ tokensOpen: !layout.tokensOpen })}
+          />
+        ) : (
+          <span data-help="usage">Токены —</span>
+        )}
         {data.first != null && data.last != null && (
           <span data-help="span">
             {time(data.first)} – {time(data.last)}
@@ -445,20 +557,23 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
             </button>
           ))}
         </div>
-        <label className="search" data-help="search">
-          <Search size={14} />
-          <input
-            ref={input}
-            type="search"
-            placeholder="Поиск"
-            value={q}
-            onChange={(e) => search(e.target.value)}
-            aria-label="Поиск событий"
-          />
-          {filtering ? <span>{numbers}</span> : <kbd>/</kbd>}
-        </label>
+        <div className="searchTools">
+          <label className="search" data-help="search">
+            <Search size={14} />
+            <input
+              ref={input}
+              type="search"
+              placeholder="Поиск"
+              value={q}
+              onChange={(e) => search(e.target.value)}
+              aria-label="Поиск событий"
+            />
+            {filtering ? <span>{numbers}</span> : <kbd>/</kbd>}
+          </label>
+          <TypeFilter events={data.events} hidden={hidden} change={changeTypes} />
+        </div>
       </div>
-      <Timeline spans={spans} range={range} filter={filter} select={focus} selected={selected} />
+      <Timeline spans={visibleSpans} range={range} filter={filter} select={focus} selected={selected} />
       {!!before && (
         <button className="earlier" disabled={busy} onClick={() => update(true)}>
           <ArrowUp size={13} />
@@ -473,7 +588,8 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
             filter(undefined)
           }}
         >
-          Сбросить фильтр · {numbers} <X size={13} />
+          Сбросить {q.trim() && range ? 'поиск и диапазон' : range ? 'диапазон' : 'поиск'} · {numbers}{' '}
+          <X size={13} />
         </button>
       )}
       {(error || data.warnings.length > 0) && (
@@ -505,15 +621,16 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
                     >
                       {r.closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                       <span className="turnNumber">Ход {t.number}</span>
-                      <span className="prompt">{r.closed ? r.prompt : t.model}</span>
+                      {r.closed && <Attachments names={r.prompt?.mentions} />}
+                      <span className="prompt">{r.closed ? r.prompt?.preview : t.model}</span>
                       <span data-help="calls" title={r.count + ' событий'}>
                         <SquareTerminal size={13} />
                         {r.tools}
                       </span>
                       {t.tokens?.total_tokens != null && (
-                        <span data-help="counters">
+                        <span data-help="counters" title={fmt(t.tokens.total_tokens)}>
                           <Coins size={12} />
-                          {fmt(t.tokens.total_tokens)}
+                          {compactTokens(t.tokens.total_tokens)}
                         </span>
                       )}
                       <span data-help={t.basis === 'interval' ? 'interval' : 'timing'}>{ms(t.duration)}</span>
@@ -527,7 +644,16 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           </div>
           {!rows.length && (
             <div className="blank">
-              {filtering ? 'В загруженных событиях совпадений нет' : 'Нет событий для отображения'}
+              {hidden.size ? (
+                <div>
+                  Нет подходящих событий{' '}
+                  <button onClick={() => changeTypes(new Map())}>Показать все типы</button>
+                </div>
+              ) : filtering ? (
+                'В загруженных событиях совпадений нет'
+              ) : (
+                'Нет событий для отображения'
+              )}
             </div>
           )}
         </div>

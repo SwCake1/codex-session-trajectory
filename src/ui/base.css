@@ -36,7 +36,7 @@ button {
   border-radius: 6px;
   white-space: nowrap;
 }
-button:not(:disabled, [aria-disabled='true']):hover {
+button:not(:disabled, [aria-disabled='true'], .tokenToggle):hover {
   background: var(--hover);
 }
 button:disabled,
@@ -106,7 +106,7 @@ header.top {
 .preview,
 .prompt,
 .label,
-.stats span,
+.stats > span,
 .top code {
   overflow: hidden;
   white-space: nowrap;
@@ -126,8 +126,8 @@ header.top {
   flex-shrink: 0;
 }
 .stats {
-  padding: 2px 16px 10px;
-  gap: 6px 18px;
+  padding: 1px 16px 6px;
+  gap: 2px 16px;
   flex-wrap: wrap;
   font-size: 12px;
   color: var(--sub);
@@ -135,10 +135,103 @@ header.top {
 }
 .stats b {
   color: var(--text);
-  margin-left: 2px;
+  font-weight: 600;
 }
-.stats span:last-child {
+.stats > [data-help='span'] {
   margin-left: auto;
+}
+.tokenStrip {
+  container-type: inline-size;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: -5px;
+}
+.tokenToggle {
+  --spacing: 12px;
+  gap: var(--spacing);
+  padding: 0 5px;
+  color: var(--sub);
+}
+.tokenToggle :where(span:not([hidden])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tokenInput,
+.tokenDetails {
+  gap: var(--spacing);
+}
+.tokenInput {
+  background: var(--select);
+  padding: 0 6px 0 8px;
+  min-height: 23px;
+  border-radius: 6px;
+}
+.tokenToggle:hover .tokenInput {
+  background: color-mix(in srgb, var(--blue) 9%, var(--select));
+}
+.tokenInput > svg {
+  color: var(--blue);
+  margin-left: calc(4px - var(--spacing));
+}
+.tokenToggle[aria-expanded='true'] .tokenInput > svg {
+  transform: rotate(180deg);
+}
+.tokenToggle [data-help='input_tokens'] svg {
+  color: var(--green);
+}
+.tokenToggle [data-help='output_tokens'] svg {
+  color: var(--violet);
+}
+.tokenToggle [data-help='cache_rate'] b,
+.tokenToggle [data-help='cache_ratio'] b {
+  color: var(--blue);
+}
+@media (max-width: 790px) {
+  .tokenStrip {
+    order: 1;
+    flex: 0 0 calc(100% + 10px);
+  }
+  .stats {
+    padding-top: 4px;
+  }
+}
+@media (max-width: 410px) {
+  .stats > [data-help='span'] {
+    display: none;
+  }
+}
+@container (max-width: 690px) {
+  .tokenToggle [data-help='reasoning_output_tokens'] {
+    display: none;
+  }
+  .tokenToggle {
+    --spacing: 8px;
+  }
+}
+@container (max-width: 540px) {
+  .tokenToggle {
+    font-size: 11px;
+    --spacing: 6px;
+  }
+  .tokenToggle [data-help] {
+    gap: 2px;
+  }
+  .tokenToggle[aria-expanded='true'] [data-help='input_tokens'] {
+    display: none;
+  }
+}
+@container (max-width: 440px) {
+  .tokenToggle[aria-expanded='true'] [data-help='output_tokens'] {
+    display: none;
+  }
+}
+@container (max-width: 375px) {
+  .tokenToggle[aria-expanded='true'] [data-help='usage'] {
+    display: none;
+  }
 }
 .toolbar {
   padding: 7px 10px;
@@ -152,16 +245,120 @@ header.top {
 }
 .controls [aria-disabled='true'] {
   color: var(--sub);
-  opacity: 0.78;
+  opacity: 0.5;
 }
 .controls button {
   font-size: 12px;
   font-weight: 500;
 }
+.searchTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 190px;
+  max-width: 390px;
+  margin-left: auto;
+}
+.typeFilter {
+  position: relative;
+  color: var(--sub);
+  font-size: 12px;
+}
+.typeButton[aria-expanded='true'],
+.typeButton[data-active='true'] {
+  color: var(--blue);
+  background: var(--select);
+}
+.typeButton span {
+  background: currentColor;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.typeOptions {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: min(282px, 100vw - 20px);
+  max-height: min(535px, 100dvh - 185px);
+  border: 1px solid var(--rule);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 10px;
+  box-shadow:
+    0 4px 18px #0002,
+    0 1px 3px #0001;
+}
+.release ~ .toolbar .typeOptions {
+  max-height: min(535px, 100dvh - 229px);
+}
+.typeActions {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.typeActions,
+.blank button {
+  color: var(--blue);
+}
+.typeList {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+}
+.typeRow,
+.typeList label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 5px;
+}
+.typeRow button {
+  color: var(--sub);
+}
+.typeRow:hover,
+.typeChild:hover {
+  background: var(--soft);
+}
+.typeList label {
+  flex: 1;
+  cursor: pointer;
+  min-height: 29px;
+  gap: 8px;
+  padding: 0 6px;
+}
+.typeRow label:only-child,
+.typeList .typeChild {
+  padding-right: 32px;
+}
+.typeList .typeChild {
+  padding-left: 34px;
+  font: 11px var(--mono);
+}
+.typeList input {
+  accent-color: var(--blue);
+  cursor: pointer;
+  margin: 0;
+  flex: none;
+}
+.typeList label span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.typeList small {
+  font: 11px var(--mono);
+  margin: 0 0 0 auto;
+  color: var(--sub);
+}
 .search {
   flex: 1;
-  max-width: 315px;
-  min-width: 145px;
+  min-width: 0;
   height: 29px;
   gap: 6px;
   padding: 0 8px;
@@ -201,10 +398,37 @@ kbd {
   line-height: 18px;
   width: 42px;
 }
-.plot {
-  position: relative;
+.timeViewport {
   flex: 1;
   min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.timeViewport:focus-visible {
+  outline: 1px solid var(--blue);
+}
+.zoomControls {
+  display: grid;
+  flex: none;
+  width: 34px;
+  color: var(--sub);
+}
+.zoomControls button {
+  padding: 0;
+  min-height: 18px;
+  border-radius: 4px;
+  justify-content: center;
+  font-size: 11px;
+}
+.zoomControls button:nth-child(2):enabled {
+  color: var(--blue);
+}
+.zoomControls button:disabled {
+  opacity: 0.55;
+}
+.plot {
+  position: relative;
   cursor: crosshair;
   touch-action: none;
   user-select: none;
@@ -349,6 +573,85 @@ kbd {
 .eventIcon.error {
   --tone: var(--red);
 }
+.event:where(.compaction:has(.compactRow)) {
+  background: color-mix(in srgb, var(--violet) 5%, var(--bg));
+  border-block: 1px solid color-mix(in srgb, var(--violet) 22%, var(--bg));
+}
+.compactRow,
+.compactValues,
+.compactHeading {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.compactRow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.compactRule {
+  flex: 1;
+  border-bottom: 1px solid color-mix(in srgb, var(--violet) 22%, transparent);
+}
+.compactValues {
+  font-size: 12px;
+}
+.compactValues .delta,
+.compactHeading strong {
+  color: var(--violet);
+}
+@container (max-width: 405px) {
+  .compactLabel span {
+    display: none;
+  }
+  .compactRow,
+  .compactValues {
+    gap: 5px;
+    font-size: 11px;
+  }
+}
+@container (max-width: 305px) {
+  .compactValues .delta {
+    display: none;
+  }
+}
+.compactInfo {
+  font-size: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.compactHeading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.compactHeading span,
+.compactInfo p,
+.compactInfo th {
+  color: var(--sub);
+}
+.compactInfo table {
+  margin-top: 8px;
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+.compactInfo th {
+  font-weight: 500;
+}
+.compactInfo th:first-child {
+  text-align: left;
+}
+.compactInfo td,
+.compactInfo th {
+  padding: 3px 0;
+}
+.compactInfo thead {
+  border-bottom: 1px solid var(--rule);
+}
+.compactInfo p {
+  margin: 6px 0 10px;
+}
 .event[aria-pressed='true'],
 .event[aria-pressed='true']:hover {
   background: var(--select);
@@ -378,8 +681,19 @@ pre {
   max-width: 38%;
 }
 .event .label,
-.turnHeader .turnNumber {
+.turnHeader .turnNumber,
+.compactLabel {
   font-weight: 500;
+}
+.lineCounts {
+  display: flex;
+  gap: 5px;
+  font: 11px var(--mono);
+}
+@container (max-width: 385px) {
+  .lineCounts {
+    display: none;
+  }
 }
 .state {
   display: flex;
@@ -641,7 +955,7 @@ small {
   }
 }
 @media (max-width: 560px) {
-  .search {
+  .searchTools {
     max-width: none;
   }
   .guide span {
@@ -660,9 +974,6 @@ small {
   .controls button {
     padding-inline: 4px;
   }
-  .stats span:nth-child(4) {
-    display: none;
-  }
 }
 @media (max-width: 365px) {
   .controls button {
@@ -673,13 +984,12 @@ small {
   .controls svg {
     width: 12px;
   }
-  .identity code,
-  .identity svg:last-child {
+  .identity code {
     display: none;
   }
   .stats {
     font-size: 11px;
-    gap: 8px;
+    column-gap: 8px;
     padding-inline: 12px;
   }
   .tabs {
@@ -723,4 +1033,12 @@ small {
   color: var(--blue);
   font-weight: 600;
   flex-shrink: 0;
+}
+.attachments {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  color: var(--sub);
+  font-size: 11px;
 }

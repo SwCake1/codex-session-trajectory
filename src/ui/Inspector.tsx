@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, Copy, Check, X } from 'lucide-react'
+import { Preview } from './Preview'
+import { CompactionInfo } from './Compaction'
+import { EventDetails } from './EventPreview'
+import { ChevronRight, Copy, Check, X, CodeXml } from 'lucide-react'
 import {
   DETAIL,
   defaultLayout,
@@ -10,7 +13,7 @@ import {
   type Detail,
 } from '../model'
 import { call } from './bridge'
-import { fields, fmt, full, ms, status } from './format'
+import { fields, cacheStats, fmt, full, ms, status } from './format'
 
 export function Field({ label, help, children }: { label: string; help: string; children: ReactNode }) {
   if (children == null || children === '') return null
@@ -28,6 +31,7 @@ function Metrics({ tokens, basis }: { tokens?: Usage; basis?: string }) {
         Нет данных
       </Field>
     )
+  const { fresh, rate, ratio } = cacheStats(tokens)
   return (
     <>
       <Field label="Счётчик" help="counters">
@@ -40,38 +44,62 @@ function Metrics({ tokens, basis }: { tokens?: Usage; basis?: string }) {
           </Field>
         ) : null,
       )}
+      {(tokens.input_tokens != null || tokens.cached_input_tokens != null) && (
+        <>
+          <Field label="Без кэша" help="uncached">
+            {fmt(fresh)}
+          </Field>
+          <Field label="Cache hit" help="cache_rate">
+            {rate}
+          </Field>
+          <Field label="Cache×" help="cache_ratio">
+            {ratio}
+          </Field>
+        </>
+      )}
     </>
   )
 }
-async function copyBlock(block: HTMLPreElement) {
+async function copyBlock(block: HTMLElement, fullText?: string) {
   const selection = window.getSelection()
   const partial =
     selection &&
     !selection.isCollapsed &&
     block.contains(selection.anchorNode) &&
     block.contains(selection.focusNode)
-  const value = partial ? selection.toString() : (block.textContent ?? '')
+  const value = partial ? selection.toString() : (fullText ?? block.textContent ?? '')
   try {
     await navigator.clipboard.writeText(value)
     return true
   } catch {
     // Embedded viewers may deny Clipboard API access but allow a native copy.
     if (!selection || !block.isConnected) return false
-    if (!partial) selection.selectAllChildren(block)
+    const source = document.createElement('pre')
+    if (!partial) {
+      source.style.position = 'fixed'
+      source.style.left = '-10000px'
+      source.textContent = value
+      document.body.append(source)
+      selection.selectAllChildren(source)
+    }
     try {
-      if (!document.execCommand('copy')) return false
-      if (!partial) selection.removeAllRanges()
-      return true
+      return document.execCommand('copy')
     } catch {
       return false
+    } finally {
+      if (!partial) {
+        selection.removeAllRanges()
+        source.remove()
+      }
     }
   }
 }
-function Code({ text }: { text: string }) {
-  const block = useRef<HTMLPreElement>(null)
+function Code({ text, children }: { text: string; children?: ReactNode }) {
+  const block = useRef<HTMLDivElement>(null)
+  const [source, showSource] = useState(false)
   const [copy, set] = useState('')
   let shown = text
-  if (/^[\s]*[\[{]/.test(text)) {
+  if (!children && /^[\s]*[\[{]/.test(text)) {
     try {
       shown = JSON.stringify(JSON.parse(text), null, 2)
     } catch {
@@ -79,45 +107,67 @@ function Code({ text }: { text: string }) {
     }
   }
   return (
-    <div className="code">
-      <button
-        title="Скопировать выделенный текст или весь блок"
-        aria-label="Скопировать"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={async () => {
-          if (!block.current) return
-          set(
-            (await copyBlock(block.current))
-              ? 'ok'
-              : /Mac/.test(navigator.platform)
-                ? 'Нажмите ⌘C'
-                : 'Нажмите Ctrl+C',
+    <div className={children ? 'previewBlock' : 'code'}>
+      <div className={children ? 'previewActions' : undefined}>
+        {children && (
+          <button
+            aria-label="Исходный текст"
+            aria-pressed={source}
+            title={source ? 'Показать Markdown' : 'Исходный текст'}
+            onClick={() => showSource(!source)}
+          >
+            <CodeXml size={16} />
+          </button>
+        )}
+        <button
+          title="Скопировать выделенный текст или весь блок"
+          aria-label="Скопировать"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={async () => {
+            if (!block.current) return
+            set(
+              (await copyBlock(block.current, shown))
+                ? 'ok'
+                : /Mac/.test(navigator.platform)
+                  ? 'Нажмите ⌘C'
+                  : 'Нажмите Ctrl+C',
+            )
+            setTimeout(() => set(''), 1800)
+          }}
+        >
+          {copy === 'ok' ? <Check size={14} /> : copy || <Copy size={14} />}
+        </button>
+      </div>
+      <div ref={block}>
+        {children ? (
+          source ? (
+            <pre>{text}</pre>
+          ) : (
+            children
           )
-          setTimeout(() => set(''), 1800)
-        }}
-      >
-        {copy === 'ok' ? <Check size={14} /> : copy || <Copy size={14} />}
-      </button>
-      <pre ref={block}>
-        {shown.split('\n').map((line, i) => {
-          const m = /^(\s*)"([\w.-]+)"(\s*:\s*)(.*)$/.exec(line)
-          return (
-            <span key={i}>
-              {i > 0 && '\n'}
-              {m ? (
-                <span data-help={m[2]}>
-                  {m[1]}
-                  <b>"{m[2]}"</b>
-                  {m[3]}
-                  <span>{m[4]}</span>
+        ) : (
+          <pre>
+            {shown.split('\n').map((line, i) => {
+              const m = /^(\s*)"([\w.-]+)"(\s*:\s*)(.*)$/.exec(line)
+              return (
+                <span key={i}>
+                  {i > 0 && '\n'}
+                  {m ? (
+                    <span data-help={m[2]}>
+                      {m[1]}
+                      <b>"{m[2]}"</b>
+                      {m[3]}
+                      <span>{m[4]}</span>
+                    </span>
+                  ) : (
+                    line
+                  )}
                 </span>
-              ) : (
-                line
-              )}
-            </span>
-          )
-        })}
-      </pre>
+              )
+            })}
+          </pre>
+        )}
+      </div>
     </div>
   )
 }
@@ -199,7 +249,12 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
   const turn = data.turns.find((t) => t.number === e.turn)
   const parent = e.parent && data.events.find((a) => a.call === e.parent)
   const sections: Record<string, string | undefined> = tool
-    ? { Payload: d?.payload, Result: d?.result, Schema: d?.schema }
+    ? {
+        Preview: d?.parts?.length ? e.preview : undefined,
+        Payload: d?.payload,
+        Result: d?.result,
+        Schema: d?.schema,
+      }
     : { Preview: d?.preview, Raw: d?.raw, Source: d?.source.join('\n') }
   const tabs = [
     'Summary',
@@ -250,6 +305,7 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
         ))}
       </nav>
       <div className="info" key={tab} data-help={tab === 'Summary' ? e.kind : tab.toLowerCase()}>
+        {e.compaction && (tab === 'Summary' || tab === 'Preview') && <CompactionInfo data={e.compaction} />}
         {tab === 'Summary' ? (
           <>
             <Field label="Событие" help={e.kind}>
@@ -258,12 +314,27 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
             <Field label="Ход" help="turn">
               {turn?.id ?? e.turn}
             </Field>
+            {e.mentions && (
+              <>
+                <Field label="Вложения" help="attachments">
+                  {e.mentions.join(', ')}
+                </Field>
+                <Field label="Шаблон" help="attachments">
+                  Files mentioned by the user
+                </Field>
+                <Field label="Запрос" help="user">
+                  {d?.request}
+                </Field>
+              </>
+            )}
             <Field label="Модель" help="model">
               {e.model}
             </Field>
-            <Field label="Усилие" help="effort">
-              {turn?.effort}
-            </Field>
+            {e.kind !== 'review' && (
+              <Field label="Усилие" help="effort">
+                {turn?.effort}
+              </Field>
+            )}
             {tool && (
               <Field label="ID вызова" help="call_id">
                 {e.call ?? '—'}
@@ -319,7 +390,9 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
                     {k}
                     <ChevronRight size={14} />
                   </button>
-                  <pre className="excerpt">{v?.slice(0, 640) || 'Пустая строка'}</pre>
+                  {!(e.mentions && k === 'Preview') && (
+                    <pre className="excerpt">{v?.slice(0, 640) || 'Пустая строка'}</pre>
+                  )}
                 </section>
               ))}
             {tool && d && (
@@ -336,6 +409,38 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
           </>
         ) : tab === 'Timing' ? (
           timing
+        ) : tab === 'Preview' && d?.structured ? (
+          d.structured.type === 'review' ? (
+            <div data-help="review">
+              <Field label="Модель проверки" help="review">
+                {e.model}
+              </Field>
+              <Field label="Родительский ход" help="turn">
+                {turn ? 'Ход ' + turn.number + ' · ' + d.structured.parent : d.structured.parent}
+              </Field>
+              <Field label="ID ответа" help="review">
+                {d.structured.response}
+              </Field>
+              <Field label="Ошибка обработки" help="review">
+                {d.structured.error}
+              </Field>
+              <section>
+                <strong>Токены проверки</strong>
+                <Metrics tokens={e.tokens} />
+              </section>
+            </div>
+          ) : (
+            <EventDetails info={d.structured} />
+          )
+        ) : tab === 'Preview' && tool && d?.parts ? (
+          <>
+            <Preview detail={d} handle={handle} eventKey={e.key} autoLoadLocal />
+            <small>В журнале сохранён путь. Файл на диске мог измениться с момента вызова.</small>
+          </>
+        ) : tab === 'Preview' && d && ['user', 'assistant', 'reasoning', 'compaction'].includes(e.kind) ? (
+          <Code text={d.preview ?? ''}>
+            <Preview detail={d} handle={handle} eventKey={e.key} names={e.mentions} />
+          </Code>
         ) : (
           <Code text={sections[tab] ?? ''} />
         )}

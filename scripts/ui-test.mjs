@@ -1,14 +1,37 @@
 import assert from 'node:assert/strict'
-import { access, mkdir, readFile, rm, cp, writeFile } from 'node:fs/promises'
+import { access, appendFile, mkdir, readFile, realpath, rm, cp, writeFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { resolve, join } from 'node:path'
 import { homedir } from 'node:os'
 import { chromium } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { fixture, id, other, sample, event } from '../tests/fixture.ts'
-import { DETAIL, OPEN, READ, PAGE, UI, SAVE_LAYOUT } from '../src/model.ts'
+import { fixture, id, other, sample, event, line } from '../tests/fixture.ts'
+import { DETAIL, IMAGE, OPEN, READ, PAGE, UI, SAVE_LAYOUT } from '../src/model.ts'
 
-const f = await fixture()
+const png =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+const demo = structuredClone(sample)
+const userIndex = demo.findIndex((row) => row.payload.item?.id === 'user-01')
+demo.splice(
+  userIndex,
+  0,
+  line(490, 'response_item', {
+    type: 'message',
+    role: 'user',
+    content: [
+      { type: 'input_text', text: demo[userIndex].payload.item.content[0].text },
+      { type: 'input_text', text: '<image name=[Image #1] path="/demo/search.png">' },
+      { type: 'input_image', image_url: png },
+      { type: 'input_text', text: '</image>' },
+    ],
+  }),
+)
+const answer = demo.find((row) => row.payload.item?.id === 'm4').payload.item
+answer.content +=
+  '\n\n## Проверка **Markdown**\n\n| Тест | Итог |\n| --- | --- |\n| Поиск | 4 из 4 |\n\n- [x] Готово\n\n```js\nconst ok = true\n```\n\n![Внешняя картинка](https://example.invalid/img.png)\n\n<script>throw Error()</script>\n\n[unsafe](javascript:alert(1))'
+const f = await fixture(demo)
+const testHome = await realpath(f.home)
 const root = join(f.home, 'package')
 await cp(resolve('build/plugins/codex-session-explorer'), root, { recursive: true })
 const descriptor = JSON.parse(await readFile(join(root, '.mcp.json'), 'utf8')).mcpServers[
@@ -28,11 +51,11 @@ try {
     new StdioClientTransport({
       ...descriptor,
       cwd: root,
-      env: { CODEX_HOME: f.home, PATH: process.env.PATH },
+      env: { CODEX_HOME: f.home, HOME: testHome, PATH: process.env.PATH },
     }),
   )
   const { tools } = await client.listTools()
-  assert.equal(tools.length, 6)
+  assert.equal(tools.length, 7)
   assert.ok(
     tools.every(
       (t) =>
@@ -54,7 +77,18 @@ try {
   assert.deepEqual(initial.content, [])
   assert.equal(initial.structuredContent, undefined)
   assert.equal(JSON.stringify(initial).includes('DO_NOT_SEND'), false)
+  assert.ok(!JSON.stringify(initial).includes(png))
   const { handle, data } = initial._meta.explorer
+  const userKey = data.events.find((e) => e.kind === 'user').key
+  const imageDetail = await rpc(DETAIL, { key: userKey, handle })
+  assert.ok(!JSON.stringify(imageDetail).includes(png))
+  assert.equal(imageDetail._meta.explorer.detail.parts[1].source, 'embedded')
+  assert.equal(
+    (await rpc(IMAGE, { handle, key: userKey, index: 7, offset: 0 }))._meta.explorer.state,
+    'unavailable',
+  )
+  const invalid = await rpc(IMAGE, { handle, key: userKey, index: 0, offset: 0, path: '/tmp/image.png' })
+  assert.ok(invalid.isError || !invalid._meta?.explorer?.chunk)
   const key = data.events.find((e) => e.call === 'test-run').key
   assert.equal((await rpc(DETAIL, { key, handle }))._meta.explorer.state, 'detail')
   assert.equal((await rpc(DETAIL, { key, handle: 'expired' }))._meta.explorer.state, 'unavailable')
@@ -124,7 +158,9 @@ try {
       return route.abort()
     })
     const saves = []
+    let imageRequests = 0
     await page.exposeFunction('callLocal', async (name, args) => {
+      if (name === IMAGE) imageRequests++
       const result = await rpc(name, args)
       if (name === SAVE_LAYOUT) saves.push({ args, result: result._meta?.explorer })
       return result
@@ -173,6 +209,7 @@ try {
       await page.screenshot({ path: 'test-output/' + name + '.png' })
     }
     const tool = element('[data-key="' + key + '"]')
+    await tool.waitFor()
     const weight = (selector) =>
       element(selector)
         .first()
@@ -185,9 +222,56 @@ try {
     assert.equal(await weight('.event.tool .preview'), '400')
     assert.equal(await weight('.turnHeader .turnNumber'), '500')
     assert.equal(await weight('.turnHeader .prompt'), '400')
+    assert.equal(await element('.controls').getByText('Calls', { exact: true }).count(), 0)
+    const subcalls = element('.controls').getByText('Subcalls', { exact: true })
+    await subcalls.click()
+    assert.equal(await element('.event.tool.child').count(), 0)
+    assert.equal(await element('.event.tool').count(), 4)
+    await subcalls.click()
+    await element('.event.tool.child').waitFor()
     await tool.click()
     await frame.getByText('Schema', { exact: true }).first().waitFor()
+    assert.equal(await element('.stats [data-help=usage] b').textContent(), '3.4K')
+    const tokens = element('.tokenToggle')
+    const expanded = element('.tokenDetails')
+    assert.equal(await tokens.getAttribute('aria-expanded'), 'false')
+    assert.ok(await expanded.isHidden())
+    assert.equal(await tokens.locator('[data-help=cache_ratio]').textContent(), 'Кэш 2.0×')
+    assert.equal(await tokens.locator('[data-help=cache_rate]').count(), 0)
+    assert.equal(await element('.identity svg').count(), 1)
+    const toolbarY = async () => (await element('.toolbar').boundingBox()).y
+    const checkReadout = async () => {
+      assert.match(await expanded.innerText(), /Входящие[\s\S]+Из кэша/)
+      const group = element('.tokenInput')
+      assert.notEqual(await group.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+      const ys = await group
+        .locator('b:visible')
+        .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().y))
+      assert.ok(ys.length >= 4 && Math.max(...ys) - Math.min(...ys) < 1)
+      assert.ok(await element('.tokenStrip').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    }
+    const wideY = await toolbarY()
+    await shot('compact')
+    await tokens.click()
+    await expanded.waitFor()
+    assert.equal(await tokens.getAttribute('aria-expanded'), 'true')
+    assert.equal(await toolbarY(), wideY)
+    assert.equal(await element('.cacheBar').count(), 0)
+    await checkReadout()
+    assert.equal(await element('.stats [data-help=cache_write_input_tokens]').count(), 0)
+    for (const [field, value] of Object.entries({
+      cached_input_tokens: '2K',
+      uncached: '1K',
+      cache_rate: '67.1%',
+      cache_ratio: '2.0×',
+      output_tokens: '370',
+      reasoning_output_tokens: '99',
+    })) {
+      assert.equal(await element('.stats span[data-help=' + field + '] b').textContent(), value)
+    }
     await shot('wide')
+    for (let n = 0; n < 60 && !saves.length; n++) await page.waitForTimeout(50)
+    assert.deepEqual(saves.shift()?.args, { tokensOpen: true })
     await frame.getByText('Payload', { exact: true }).first().click()
     const block = element('.code pre')
     const copy = element('.code button')
@@ -241,7 +325,12 @@ try {
     await page.keyboard.press('Escape')
     await frame.getByText('Turns', { exact: true }).click()
     assert.equal(await element('.event.tool').count(), 0)
+    assert.equal(await element('.turnHeader .attachments').first().getAttribute('title'), 'search.png')
     assert.equal(await weight('.turnHeader .prompt'), '700')
+    assert.equal(
+      await element('.turnHeader .prompt').first().textContent(),
+      'Почему поиск пропускает заголовки?',
+    )
     assert.ok(await element('aside').isVisible())
     const search = element('input[type=search]')
     await search.fill('tool:exec_command status:error')
@@ -249,13 +338,119 @@ try {
     assert.equal(await element('.event.tool').count(), 1)
     await search.fill('')
     await frame.getByText('Turns', { exact: true }).click()
+    const types = element('.typeButton')
+    const menu = element('.typeOptions')
+    const checkbox = (name) => menu.getByRole('checkbox', { name, exact: true })
+    const checkIconGroups = async () => {
+      const groups = await menu.locator('.typeRow .eventIcon').evaluateAll((icons) => {
+        const rows = []
+        for (const icon of icons) {
+          const style = getComputedStyle(icon)
+          const tone = ['blue', 'magenta', 'violet', 'orange', 'green', 'red', 'sub'].find(
+            (name) => style.getPropertyValue('--' + name) === style.getPropertyValue('--tone'),
+          )
+          const kind = icon.classList[1]
+          if (rows.at(-1)?.[0] !== tone) rows.push([tone])
+          rows.at(-1).push(kind)
+          for (const match of document.querySelectorAll('.event .eventIcon.' + kind)) {
+            const eventStyle = getComputedStyle(match)
+            if (eventStyle.color !== style.color || eventStyle.backgroundColor !== style.backgroundColor)
+              throw Error('Mismatched icon: ' + kind)
+          }
+        }
+        return rows
+      })
+      assert.deepEqual(groups, [
+        ['blue', 'user'],
+        ['magenta', 'assistant'],
+        ['violet', 'reasoning', 'agent', 'review'],
+        ['orange', 'tool'],
+        ['green', 'context', 'compaction', 'settings', 'environment'],
+        ['red', 'error'],
+        ['sub', 'usage', 'turn', 'system', 'other'],
+      ])
+    }
+    await types.click()
+    await element('.event.assistant .lucide-bot').first().waitFor()
+    await menu.locator('.eventIcon.assistant .lucide-bot').waitFor()
+    assert.equal(await menu.locator('.typeRow:not(:has(.eventIcon svg))').count(), 0)
+    await checkIconGroups()
+    await shot('event-icons')
+    await menu.getByText('Снять всё').click()
+    assert.equal(await element('.event,.turnHeader,.plot [data-record]').count(), 0)
+    assert.equal(await element('aside').count(), 0)
+    await checkbox('Токены').check()
+    assert.equal(await element('.event.usage').count(), 2)
+    assert.equal(await element('.event').count(), 2)
+    assert.equal(await element('.plot [data-record]').count(), 2)
+    await menu.getByRole('button', { name: 'Инструменты по названию' }).click()
+    await checkbox('exec_command').check()
+    assert.equal(await checkbox('Инструменты').evaluate((el) => el.indeterminate), true)
+    assert.equal(await element('.event.tool').count(), 2)
+    await shot('types')
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'hidden' })
+    await search.fill('status:error')
+    assert.equal(await element('.event').count(), 1)
+    await types.click()
+    await checkbox('Токены').uncheck()
+    await page.keyboard.press('Escape')
+    assert.equal(await search.inputValue(), 'status:error')
+    await search.fill('')
+    await element('[aria-label=Обновить]').click()
+    await element('[aria-label=Обновить]:enabled').waitFor()
+    assert.equal(await element('.event').count(), 2)
+    await types.click()
+    await menu.getByText('Выбрать всё').click()
+    assert.equal(await menu.locator('input:not(:checked)').count(), 0)
+    await search.click()
+    assert.ok(await menu.isHidden())
+    assert.equal(await types.getAttribute('data-active'), 'false')
+    await tool.click()
+    await frame.getByText('Result', { exact: true }).first().click()
     await frame.getByText('Duration', { exact: true }).click()
-    const bounds = await element('.plot').boundingBox()
+    const viewport = element('.timeViewport')
+    const pinch = async (dy) =>
+      viewport.evaluate((el, deltaY) => {
+        const b = el.getBoundingClientRect()
+        return !el.dispatchEvent(
+          new WheelEvent('wheel', {
+            ctrlKey: true,
+            clientX: b.x + b.width / 3,
+            deltaY,
+            cancelable: true,
+            bubbles: true,
+          }),
+        )
+      }, dy)
+    assert.ok(await pinch(-100))
+    const reset = element('[aria-label="Показать всю шкалу"]')
+    await element('.zoomControls button:enabled').nth(2).waitFor()
+    const position = () =>
+      viewport.evaluate((el) => ({ x: el.scrollLeft, w: el.clientWidth, total: el.scrollWidth }))
+    const zoomed = await position()
+    assert.ok(zoomed.total > 2 * zoomed.w)
+    assert.ok(Math.abs(zoomed.x - (zoomed.total - zoomed.w) / 3) < 4)
+    await viewport.hover()
+    await page.mouse.wheel(110, 0)
+    for (let n = 0; n < 30 && (await position()).x <= zoomed.x; n++) await page.waitForTimeout(20)
+    assert.ok((await position()).x > zoomed.x)
+    assert.ok(await pinch(200))
+    await element('.zoomControls button:disabled').first().waitFor()
+    assert.equal((await position()).x, 0)
+    await element('[aria-label="Приблизить"]').click()
+    const bounds = await viewport.boundingBox()
     await page.mouse.move(bounds.x + 10, bounds.y + 30)
     await page.mouse.down()
     await page.mouse.move(bounds.x + bounds.width * 0.35, bounds.y + 30, { steps: 10 })
     await page.mouse.up()
     await element('.brush').waitFor()
+    const beforeReset = await element('.brush').evaluate((el) => el.style.left)
+    assert.ok(parseFloat(beforeReset) > 23)
+    await reset.click()
+    assert.equal(await element('.brush').evaluate((el) => el.style.left), beforeReset)
+    assert.equal((await position()).x, 0)
+    console.log('Timeline: pointer-anchored pinch, horizontal scroll, selection and reset OK')
     await element('[title="Сбросить диапазон"]').click()
     await frame.getByText('Duration', { exact: true }).click()
     await page.setViewportSize({ width: 428, height: 780 })
@@ -266,6 +461,7 @@ try {
     await element('aside')
       .getByText(/exec_command · Ход 1/)
       .waitFor()
+    await checkReadout()
     await shot('narrow')
     assert.ok(
       await tool.evaluate(
@@ -280,7 +476,7 @@ try {
     await page.keyboard.press('Escape')
     await element('[aria-label="Закрыть детали"]').click()
     await element('.identity').click()
-    await element('[data-help=cached_input_tokens]').click({ modifiers: ['Alt'] })
+    await element('aside [data-help=cached_input_tokens]').click({ modifiers: ['Alt'] })
     await element('.popover').getByText('Чтение из кэша').waitFor()
     await page.keyboard.press('Escape')
     await element('[aria-label="Закрыть детали"]').click()
@@ -305,6 +501,20 @@ try {
     await element('[aria-label=Обновить]').click()
     await element('[aria-label=Обновить]:enabled').waitFor()
     await page.setViewportSize({ width: 325, height: 640 })
+    await checkReadout()
+    await types.click()
+    await checkIconGroups()
+    await shot('types-narrow')
+    assert.ok(
+      await menu
+        .locator('.typeRow label span')
+        .evaluateAll((nodes) => nodes.every((el) => el.scrollWidth <= el.clientWidth)),
+    )
+    const menuBounds = await menu.boundingBox()
+    assert.ok(
+      menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= 325 && menuBounds.y + menuBounds.height <= 640,
+    )
+    await page.keyboard.press('Escape')
     assert.ok(await element('body').evaluate((el) => el.scrollWidth <= innerWidth))
     const grip = element('.grip')
     const dragTo = async (x, y) => {
@@ -314,7 +524,7 @@ try {
       await page.mouse.up()
     }
     const checkLayout = async (width, height) => {
-      const expected = { width, height }
+      const expected = { width, height, tokensOpen: true }
       for (let n = 0; n < 60 && !saves.length; n++) await page.waitForTimeout(50)
       const saved = saves.shift()
       assert.equal(
@@ -331,10 +541,40 @@ try {
     const users = element('.event.user')
     const activeTab = (name) => element('.tabs [aria-pressed=true]').filter({ hasText: name }).waitFor()
     await users.first().click()
+    await element('aside').getByText('Files mentioned by the user', { exact: true }).waitFor()
+    assert.equal(imageRequests, 0)
     await element('.tabs').getByText('Preview').click()
+    const thumbnail = element('.thumbnail img')
+    await thumbnail.waitFor()
+    assert.equal(
+      await thumbnail.evaluate(async (img) => {
+        await img.decode()
+        return img.naturalWidth
+      }),
+      1,
+    )
+    assert.equal(imageRequests, 1)
+    await thumbnail.click()
+    await element('dialog[open]').waitFor()
+    await page.keyboard.press('Escape')
+    await element('dialog[open]').waitFor({ state: 'detached' })
+    await activeTab('Preview')
+    assert.doesNotMatch(await element('.messagePreview').innerText(), /Files mentioned/)
+    await element('[aria-label="Исходный текст"]').click()
+    assert.match(await element('.previewBlock pre').textContent(), /# Files mentioned by the user:/)
+    await element('[aria-label="Исходный текст"]').click()
+    await element('.event.assistant').last().click()
+    await element('.markdown h2 strong').waitFor()
+    await element('.markdown table').waitFor()
+    await element('.markdown .hljs-keyword').waitFor()
+    assert.equal(
+      await element('.markdown img, .markdown script, .markdown a[href^="javascript:"]').count(),
+      0,
+    )
+    await shot('markdown')
     await users.last().click()
     await activeTab('Preview')
-    assert.match(await element('.code pre').textContent(), /Поправь фильтр/)
+    assert.match(await element('.messagePreview').textContent(), /Поправь фильтр/)
     await tool.click()
     await element('.tabs').getByText('Payload').waitFor()
     await activeTab('Summary')
@@ -351,12 +591,36 @@ try {
     await dragTo(210, 510)
     await checkLayout(500, 270)
     await boot(await rpc(OPEN, {}, { thread_id: id }))
+    await expanded.waitFor()
+    const narrowY = await toolbarY()
+    await tokens.focus()
+    await page.keyboard.press('Enter')
+    await expanded.waitFor({ state: 'hidden' })
+    assert.equal(await toolbarY(), narrowY)
+    await shot('compact-narrow')
+    await tokens.click()
+    await expanded.waitFor()
+    for (let n = 0; n < 60 && saves.length < 2; n++) await page.waitForTimeout(50)
+    assert.deepEqual(
+      saves.splice(0).map((s) => s.args),
+      [{ tokensOpen: false }, { tokensOpen: true }],
+    )
     await element('.identity').click()
     assert.equal((await element('aside').boundingBox()).height, 270)
     await page.setViewportSize({ width: 1080, height: 740 })
     assert.equal((await element('aside').boundingBox()).width, 500)
     await users.first().click()
+    await activeTab('Preview')
+    assert.match(await element('.messagePreview').textContent(), /Почему поиск/)
+    await element('.tabs').getByText('Summary').click()
+    await element('.event.assistant').last().click()
+    await element('.tabs').getByText('Preview').waitFor()
+    await activeTab('Summary')
+    await users.first().click()
+    await element('aside').getByText('Files mentioned by the user', { exact: true }).waitFor()
     await element('.tabs').getByText('Preview').click()
+    await types.click()
+    await checkbox('Токены').uncheck()
     await element('.search input').fill('type:user')
     const file = join(root, 'dist/release.json')
     const release = JSON.parse(await readFile(file, 'utf8'))
@@ -377,8 +641,10 @@ try {
       await element('html[data-run="' + tag + '"]').waitFor()
       await element('.modelName[title*="' + tag + '"]').waitFor()
       await activeTab('Preview')
-      assert.match(await element('.code pre').textContent(), /Почему поиск/)
+      assert.match(await element('.messagePreview').textContent(), /Почему поиск/)
       assert.equal(await element('.search input').inputValue(), 'type:user')
+      assert.equal(await types.getAttribute('data-active'), 'true')
+      assert.equal(await element('.plot [data-help=usage]').count(), 0)
       assert.equal((await element('aside').boundingBox()).width, 500)
       assert.equal(
         await element('body').evaluate((el) => getComputedStyle(el).getPropertyValue('--test-build').trim()),
@@ -396,10 +662,176 @@ try {
     )
     await grip.dblclick()
     await checkLayout(365, 270)
+    const paged = await rpc(OPEN, {}, { thread_id: id })
+    const pageData = paged._meta.explorer
+    pageData.before = pageData.data.events.findIndex((e) => e.turn === 2)
+    pageData.data.events = pageData.data.events.slice(pageData.before)
+    await boot(paged)
+    await types.click()
+    await menu.getByText('Снять всё').click()
+    await checkbox('Токены').check()
+    await page.keyboard.press('Escape')
+    assert.equal(await element('.event').count(), 1)
+    await element('.earlier').click()
+    await element('.event.usage').nth(1).waitFor()
+    assert.equal(await element('.event').count(), 2)
+    assert.equal(await element('.plot [data-record]').count(), 2)
+    const large = await rpc(OPEN, {}, { thread_id: id })
+    large._meta.explorer.layout = { ...large._meta.explorer.layout, tokensOpen: true }
+    large._meta.explorer.data.tokens = {
+      total_tokens: 31310000,
+      input_tokens: 31200000,
+      cached_input_tokens: 30117000,
+      output_tokens: 110000,
+      reasoning_output_tokens: 7400,
+    }
+    await boot(large)
+    await expanded.waitFor()
+    assert.equal(await element('.event.tool .preview').first().textContent(), 'npm test -- search')
+    assert.equal(await element('.tool:has(.lucide-file-search) .preview').textContent(), 'cat src/search.ts')
+    assert.equal(await element('.tool .lineCounts').textContent(), '+2−1')
+    const compact = element('.compactRow')
+    await compact.click()
+    await activeTab('Preview')
+    assert.match(await compact.textContent(), /300 → 160.*−46,7%/)
+    assert.equal(await weight('.compactLabel'), '500')
+    assert.equal(await weight('.compactValues .delta'), '400')
+    assert.deepEqual(await element('.compactInfo [data-help=cache_rate] td').allTextContents(), [
+      '90.0%',
+      '25.0%',
+    ])
+    await element('.messagePreview h2').filter({ hasText: 'Результат проверки' }).waitFor()
+    await shot('compaction')
+    for (const width of [1338, 820, 570, 465, 428, 325]) {
+      await page.setViewportSize({ width, height: 740 })
+      await checkReadout()
+      assert.ok(await compact.evaluate((el) => el.scrollWidth <= el.clientWidth))
+      if (width === 428) await shot('compaction-narrow')
+      if (width === 1338 || width === 428) await shot('tokens-' + width)
+    }
+    await page.setViewportSize({ width: 1080, height: 740 })
+    const noCache = structuredClone(initial)
+    noCache._meta.explorer.data.tokens = {
+      total_tokens: 1100,
+      input_tokens: 1000,
+      output_tokens: 100,
+      cache_write_input_tokens: 0,
+    }
+    await boot(noCache)
+    await tokens.click()
+    await expanded.waitFor()
+    assert.equal(await element('.cacheBar').count(), 0)
+    assert.equal(await element('.tokenToggle [data-help=cache_rate] b').textContent(), '—')
+    assert.equal(await element('.stats [data-help=cache_write_input_tokens]').count(), 0)
     await boot(missing)
     await element('#sessionId').fill(id)
     await frame.getByText('Открыть', { exact: true }).click()
     await element('.timeline').waitFor()
+    const localPicture = join(testHome, 'Тестовый снимок.png')
+    await cp('test-output/narrow.png', localPicture)
+    const imageEvent = event(15000, 'item_completed', {
+      item: { type: 'ImageView', id: 'picture', path: pathToFileURL(localPicture).href },
+    })
+    await appendFile(f.path, JSON.stringify(imageEvent) + '\n')
+    await boot(await rpc(OPEN, {}, { thread_id: id }))
+    const imageRow = element('.event.tool').filter({ hasText: 'Тестовый снимок.png' })
+    await imageRow.waitFor()
+    const beforeImage = imageRequests
+    await imageRow.click()
+    await activeTab('Preview')
+    await element('.tabs').getByText('Payload').waitFor()
+    await thumbnail.waitFor()
+    assert.ok(imageRequests > beforeImage)
+    assert.equal(await element('aside').getByText('Показать файл с диска').count(), 0)
+    assert.equal(
+      await thumbnail.evaluate(async (img) => {
+        await img.decode()
+        return img.naturalWidth
+      }),
+      428,
+    )
+    await shot('image-view')
+    await thumbnail.click()
+    await element('dialog[open]').waitFor()
+    await page.keyboard.press('Escape')
+    await element('dialog[open]').waitFor({ state: 'detached' })
+    await element('.tabs').getByText('Payload').click()
+    await rm(localPicture)
+    await element('.tabs').getByText('Preview').click()
+    await element('aside').getByText('Изображение недоступно').waitFor()
+    const settings = {
+      model: 'gpt-demo',
+      reasoning_effort: 'medium',
+      service_tier: 'default',
+      approval_policy: 'on-request',
+    }
+    const extras = [
+      event(15100, 'turn_started', { turn_id: 'third' }),
+      event(15200, 'thread_settings_applied', { thread_settings: settings }),
+      event(15300, 'thread_settings_applied', {
+        thread_settings: { ...settings, service_tier: 'priority', reasoning_effort: 'high' },
+      }),
+      line(15400, 'world_state', {
+        full: false,
+        state: { host_skills: { added: ['browser'] }, tools: {}, top_level_tools: {} },
+      }),
+      line(15500, 'world_state', {
+        full: false,
+        state: { command_sessions: { sessions: { 215: { status: 'Running' } } } },
+      }),
+      event(15600, 'raw_response_completed', {
+        guardian: { model: 'codex-auto-review', parent_turn_id: 'third' },
+        response_id: 'review-01',
+        token_usage: { input_tokens: 1600, cached_input_tokens: 1200, output_tokens: 52, total_tokens: 1652 },
+      }),
+      line(15700, 'response_item', {
+        type: 'additional_tools',
+        tools: ['functions', 'clock'].map((name) => ({
+          type: 'namespace',
+          name,
+          tools: [
+            {
+              type: 'function',
+              name: 'example',
+              description: 'Проверка формата',
+              parameters: { type: 'object' },
+            },
+          ],
+        })),
+      }),
+      event(15800, 'raw_response_completed', { response_id: 'unknown' }),
+    ]
+    await appendFile(f.path, extras.map((r) => JSON.stringify(r) + '\n').join(''))
+    await boot(await rpc(OPEN, {}, { thread_id: id }))
+    await element('.event').first().waitFor()
+    await element('.list').evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await element('.event.settings').last().click()
+    await element('.settingsTable').first().waitFor()
+    assert.equal(await element('.settingsTable').first().locator('tbody tr').count(), 2)
+    await shot('settings-preview')
+    await element('.event.review').click()
+    await element('aside').getByText('Токены проверки').waitFor()
+    await shot('review-preview')
+    await element('.event.environment').filter({ hasText: 'Доп. инструменты' }).click()
+    await element('.eventDetails summary').filter({ hasText: 'functions' }).click()
+    await element('.eventDetails details details summary').first().click()
+    await element('.eventDetails pre').first().waitFor()
+    await shot('tools-preview')
+    await types.click()
+    await menu.getByText('Снять всё').click()
+    await menu.getByRole('button', { name: 'Окружение по типу' }).click()
+    await checkbox('Навыки').check()
+    await menu.locator('.typeChild').getByRole('checkbox', { name: 'Инструменты', exact: true }).check()
+    assert.equal(await element('.event').count(), 1)
+    assert.equal(await element('.plot [data-record]').count(), 1)
+    await shot('event-filters')
+    await page.keyboard.press('Escape')
+    await element('.event.environment').click()
+    await element('.eventDetails summary').filter({ hasText: 'Локальные навыки' }).click()
+    await shot('environment-preview')
+    await page.setViewportSize({ width: 325, height: 640 })
+    await element('.eventDetails pre').first().waitFor()
+    assert.ok(await element('.info').evaluate((el) => el.scrollWidth <= el.clientWidth))
     assert.deepEqual(errors, [])
     console.log(
       'UI: MCP Apps handshake, inspector, folds, search, modifier + keyboard help, theme, refresh and fallback OK',

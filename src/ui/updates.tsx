@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BUILD, PAGE, READ, type Reply } from '../model'
 import { call } from './bridge'
 import type { Range } from './Timeline'
+import type { HiddenTypes } from './TypeFilter'
 
 type Session = Extract<Reply, { state: 'session' }>
 type Build = Extract<Reply, { state: 'build' }>
@@ -11,9 +12,9 @@ export interface View {
   preferredTab: string
   timed: boolean
   q: string
+  hidden?: HiddenTypes
   range?: Range
   folded: Set<number>
-  calls: boolean
   sub: boolean
   scroll: number
 }
