@@ -390,6 +390,15 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           {data.models.at(-1) ?? 'Модель неизвестна'}
         </span>
         <button
+          aria-label="Обновить"
+          title="Обновить"
+          data-help="refresh"
+          disabled={busy}
+          onClick={() => update()}
+        >
+          <RefreshCw size={15} className={busy ? 'spin' : ''} />
+        </button>
+        <button
           className="guide"
           data-help="help"
           data-guide
@@ -398,15 +407,6 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
         >
           <BookOpen size={15} />
           <span>{modifier} + клик</span>
-        </button>
-        <button
-          aria-label="Обновить"
-          title="Обновить"
-          data-help="refresh"
-          disabled={busy}
-          onClick={() => update()}
-        >
-          <RefreshCw size={15} className={busy ? 'spin' : ''} />
         </button>
       </header>
       <Updates
@@ -529,7 +529,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
                       }}
                     >
                       {r.closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                      <strong>Ход {t.number}</strong>
+                      <span className="turnNumber">Ход {t.number}</span>
                       <span className="prompt">{r.closed ? r.prompt : t.model}</span>
                       <span data-help="calls" title={r.count + ' событий'}>
                         <SquareTerminal size={13} />

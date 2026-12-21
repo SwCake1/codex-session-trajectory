@@ -114,12 +114,14 @@ header.top {
   min-width: 0;
 }
 .modelName {
-  flex: 1;
   font-size: 12px;
   color: var(--sub);
 }
 .guide {
   font-size: 12px;
+}
+.guide,
+.top [data-help='refresh'] {
   color: var(--sub);
   flex-shrink: 0;
 }
@@ -286,7 +288,7 @@ kbd {
   font-size: 12px;
   gap: 8px;
 }
-.turnHeader strong {
+.turnHeader .turnNumber {
   color: var(--text);
 }
 .turnHeader span {
@@ -342,7 +344,6 @@ kbd {
   background: var(--select);
 }
 .label {
-  font-weight: 500;
   max-width: 48%;
   flex-shrink: 0;
 }
@@ -350,12 +351,10 @@ kbd {
   color: var(--sub);
   flex: 1;
 }
-.user .preview,
-.assistant .preview {
+.event:is(.user, .assistant) :is(.preview, .label),
+.turnHeader[aria-expanded='false'] .prompt {
   color: var(--text);
-}
-.user .preview {
-  font-weight: 550;
+  font-weight: bold;
 }
 .tool .label,
 .tool .preview,
@@ -364,7 +363,13 @@ pre {
   font: 12px/1.55 var(--mono);
 }
 .tool .label {
+  /* Menlo renders 500 as regular and jumps straight to bold above it. */
+  -webkit-text-stroke: 0.2px;
   max-width: 38%;
+}
+.event .label,
+.turnHeader .turnNumber {
+  font-weight: 500;
 }
 .state {
   display: flex;
