@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "codex-session-explorer": {
+    "codex-session-trajectory": {
       "command": "node",
       "args": ["./dist/server.mjs"],
       "cwd": ".",

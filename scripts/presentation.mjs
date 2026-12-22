@@ -181,8 +181,8 @@ const snapshot = { state: 'session', handle: 'demo', layout: defaultLayout, data
 const events = Object.fromEntries([...details].map(([key, d]) => [key, describe(d)]))
 // Provide the panel with an in-memory host. No Codex profile or server is needed.
 function host(session, events, names) {
-  const reply = (explorer) => ({ _meta: { explorer } })
-  window.explorerApp = {
+  const reply = (trajectory) => ({ _meta: { trajectory } })
+  window.trajectoryApp = {
     async connect() {
       this.ontoolresult(reply(session))
     },
@@ -209,7 +209,7 @@ function host(session, events, names) {
     },
   }
 }
-const release = JSON.parse(await readFile('build/plugins/codex-session-explorer/dist/release.json', 'utf8'))
+const release = JSON.parse(await readFile('build/plugins/codex-session-trajectory/dist/release.json', 'utf8'))
 const init =
   '(' +
   host.toString() +

@@ -33,5 +33,5 @@ export function page(r: Release) {
   return `<!doctype html><html lang="ru" data-build="${r.id}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Codex Session Trajectory</title><style id="explorer-css">${r.css}</style></head><body><div id="root"></div><script>${r.js.replace(/<\/script/gi, '<\\/script')}</script></body></html>`
+<title>Codex Session Trajectory</title><style id="trajectory-css">${r.css}</style></head><body><div id="root"></div><script>${r.js.replace(/<\/script/gi, '<\\/script')}</script></body></html>`
 }

@@ -3,12 +3,12 @@ import type { Reply } from '../model'
 
 declare global {
   interface Window {
-    explorerApp?: App
-    explorerDispose?: () => void
-    explorerRender?: (reply: Reply) => void
+    trajectoryApp?: App
+    trajectoryDispose?: () => void
+    trajectoryRender?: (reply: Reply) => void
   }
 }
-const app = (window.explorerApp ??= new App(
+const app = (window.trajectoryApp ??= new App(
   { name: 'Codex Session Trajectory', version: '0.1.0' },
   {},
   { autoResize: false },
@@ -17,8 +17,8 @@ const theme = (ctx?: { theme?: string }) => {
   if (ctx?.theme) document.documentElement.dataset.theme = ctx.theme
 }
 export function start(onResult: (reply: Reply) => void, teardown: () => void) {
-  window.explorerRender = onResult
-  window.explorerDispose = teardown
+  window.trajectoryRender = onResult
+  window.trajectoryDispose = teardown
   let received = false
   const failure = () => {
     if (!received)
@@ -30,17 +30,17 @@ export function start(onResult: (reply: Reply) => void, teardown: () => void) {
   }
   const timer = setTimeout(failure, 12000)
   app.ontoolresult = (r) => {
-    const value = r._meta?.explorer as Reply | undefined
+    const value = r._meta?.trajectory as Reply | undefined
     if (value) {
       received = true
       clearTimeout(timer)
-      window.explorerRender?.(value)
+      window.trajectoryRender?.(value)
     } else failure()
   }
   app.onhostcontextchanged = theme
   app.onteardown = async () => {
     clearTimeout(timer)
-    window.explorerDispose?.()
+    window.trajectoryDispose?.()
     return {}
   }
   app
@@ -50,7 +50,7 @@ export function start(onResult: (reply: Reply) => void, teardown: () => void) {
 }
 export async function call(name: string, args: Record<string, unknown>) {
   const res = await app.callServerTool({ name, arguments: args }, { timeout: 30000 })
-  const value = res._meta?.explorer as Reply | undefined
+  const value = res._meta?.trajectory as Reply | undefined
   if (!value || res.isError) throw Error('Codex не вернул данные панели. Проверьте подключение MCP.')
   if (value.state === 'unavailable') throw Error(value.message)
   return value

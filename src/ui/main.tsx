@@ -293,7 +293,7 @@ const rowHeight = (row: Row) => (row.turn ? 39 : 36)
 function countTools(entries: Entry[]) {
   return new Set(entries.filter((e) => e.kind === 'tool').map((e) => e.record?.eventKey ?? e.key)).size
 }
-function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
+function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
   const [snapshot, set] = useState(initial)
   const { data, handle } = snapshot
   const [merge, setMerge] = useState(restore?.merge ?? true)
@@ -852,7 +852,7 @@ function mount(restore?: View) {
       <main className={styles.root}>
         <Help>
           {reply?.state === 'session' ? (
-            <Explorer
+            <Trajectory
               key={reply.handle}
               initial={reply}
               restore={restore?.snapshot.handle === reply.handle ? restore : undefined}
@@ -875,15 +875,15 @@ function mount(restore?: View) {
       root.unmount()
       throw Error('Ошибка запуска новой версии')
     }
-    window.explorerDispose?.()
+    window.trajectoryDispose?.()
     container.id = 'root'
     previous.replaceWith(container)
-    window.explorerDispose = () => root.unmount()
-    window.explorerRender = render
+    window.trajectoryDispose = () => root.unmount()
+    window.trajectoryRender = render
   } else {
     render()
     start(render, () => root.unmount())
   }
 }
-if (window.explorerDispose) window.explorerMount = mount
+if (window.trajectoryDispose) window.trajectoryMount = mount
 else mount()

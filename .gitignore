@@ -3,5 +3,4 @@ build/
 test-output/
 .DS_Store
 
-Codex-Session-Explorer-*.zip
-Codex-Session-Trajectory-*.zip
+Codex-Session-*.zip

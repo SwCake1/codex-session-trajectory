@@ -5,14 +5,15 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
-const tmp = await mkdtemp(join(tmpdir(), 'explorer-cli-'))
+const tmp = await mkdtemp(join(tmpdir(), 'trajectory-cli-'))
 const options = { env: { CODEX_HOME: tmp, HOME: tmp, PATH: process.env.PATH }, cwd: tmp }
 const cli = (...args) => execFileSync('codex', args, options).toString()
 let child
 try {
   cli('plugin', 'marketplace', 'add', resolve('build'))
-  cli('plugin', 'add', 'codex-session-explorer@session-explorer-local')
-  const list = JSON.parse(cli('plugin', 'list', '--json', '--marketplace', 'session-explorer-local'))
+  cli('plugin', 'add', 'codex-session-trajectory@session-trajectory-local')
+  const list = JSON.parse(cli('plugin', 'list', '--json', '--marketplace', 'session-trajectory-local'))
+  assert.equal(list.installed[0].pluginId, 'codex-session-trajectory@session-trajectory-local')
   assert.equal(list.installed[0].enabled, true)
   console.log('Plugin loaded into isolated marketplace')
   child = spawn('codex', ['app-server'], { ...options, stdio: ['pipe', 'pipe', 'ignore'] })
@@ -37,15 +38,24 @@ try {
       send({ id: key, method, params })
     })
   await request('initialize', {
-    clientInfo: { name: 'session_explorer_test', version: '0.1.0' },
+    clientInfo: { name: 'session_trajectory_test', version: '0.1.0' },
     capabilities: { experimentalApi: true },
   })
   send({ method: 'initialized' })
   const result = await request('mcpServerStatus/list', {})
-  const server = result.data.find((s) => s.name.includes('session-explorer'))
+  const server = result.data.find((s) => s.name === 'codex-session-trajectory')
   if (!server) throw Error('Server missing. Listed servers: ' + result.data.map((s) => s.name).join(','))
   console.log(server.name, Object.keys(server.tools))
-  const tool = server.tools.open_session_explorer
+  assert.deepEqual(Object.keys(server.tools).sort(), [
+    'open_session_trajectory',
+    'trajectory_build',
+    'trajectory_inspect_event',
+    'trajectory_preview_image',
+    'trajectory_read_session',
+    'trajectory_save_layout',
+  ])
+  const tool = server.tools.open_session_trajectory
+  assert.equal(tool._meta.ui.resourceUri, 'ui://codex-session-trajectory/viewer.html')
   assert.equal(tool?._meta?.['openai/ui']?.entrypoints?.[0]?.type, 'thread')
   console.log('Codex app-server discovered thread entrypoint')
 } finally {

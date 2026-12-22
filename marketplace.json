@@ -1,9 +1,9 @@
 {
-  "name": "session-explorer-local",
+  "name": "session-trajectory-local",
   "interface": { "displayName": "Session Trajectory · Local" },
   "plugins": [{
-    "name": "codex-session-explorer",
-    "source": {"source": "local", "path": "./plugins/codex-session-explorer"},
+    "name": "codex-session-trajectory",
+    "source": {"source": "local", "path": "./plugins/codex-session-trajectory"},
     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
     "category": "Developer Tools"
   }]

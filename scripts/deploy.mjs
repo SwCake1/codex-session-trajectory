@@ -3,10 +3,10 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
 
-const src = 'build/plugins/codex-session-explorer/dist'
+const src = 'build/plugins/codex-session-trajectory/dist'
 const dest = join(
   process.env.CODEX_HOME || join(homedir(), '.codex'),
-  'plugins/cache/session-explorer-local/codex-session-explorer/0.1.0/dist',
+  'plugins/cache/session-trajectory-local/codex-session-trajectory/0.1.0/dist',
 )
 const release = await readFile(join(src, 'release.json'))
 const { launcher } = JSON.parse(release)

@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:ui": "node scripts/ui-test.mjs",
     "check": "npm run build && npm test && npm run test:ui",
-    "start": "node build/plugins/codex-session-explorer/dist/server.mjs",
+    "start": "node build/plugins/codex-session-trajectory/dist/server.mjs",
     "test:codex": "node scripts/codex-smoke.mjs",
     "format": "prettier --write src scripts tests",
     "deploy:local": "npm run build && node scripts/deploy.mjs"

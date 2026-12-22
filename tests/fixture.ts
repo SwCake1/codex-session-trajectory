@@ -168,7 +168,7 @@ export const sample = [
 ]
 export const encode = (records: unknown[]) => records.map((row) => JSON.stringify(row) + '\n').join('')
 export async function fixture(records: unknown[] = sample, compressed = false, archived = false) {
-  const home = await mkdtemp(join(tmpdir(), 'explorer-test-'))
+  const home = await mkdtemp(join(tmpdir(), 'trajectory-test-'))
   const dir = join(home, archived ? 'archived_sessions' : 'sessions/2026/09/12')
   await mkdir(dir, { recursive: true })
   const path = join(dir, 'rollout-2026-09-12T09-30-00-' + id + '.jsonl' + (compressed ? '.zst' : ''))

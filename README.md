@@ -10,6 +10,23 @@ The plugin runs locally as an MCP App inside Codex. It reads the current convers
 
 You’ll need Codex Desktop with [Thread Entrypoint](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint) support, a Codex CLI version that includes `codex plugin`, and Node.js 24 with Zstandard support. Make sure Codex Desktop can find `node` on its `PATH`. Building from source also requires npm.
 
+### Migrate an existing installation
+
+Skip this section for a fresh install. If you installed Codex Session Explorer, remove its old registration before rebuilding in the same directory. The new plugin has a different ID and requires a full restart of Codex Desktop. The **Apply** button cannot change the registration.
+
+Close the old panel and run these commands in the profile you used to install it. They keep your logs and copy your saved panel sizes and token display preference only if the new settings file does not already exist.
+
+```sh
+home_dir="${CODEX_HOME:-$HOME/.codex}"
+if [ -f "$home_dir/session-explorer-layout.json" ]; then
+  cp -pn "$home_dir/session-explorer-layout.json" "$home_dir/session-trajectory-layout.json"
+fi
+codex plugin remove codex-session-explorer@session-explorer-local
+codex plugin marketplace remove session-explorer-local
+```
+
+Continue with the build and installation below. If you have a prebuilt package, make sure it contains `plugins/codex-session-trajectory`.
+
 ### Build from source
 
 If you already have a complete `build` directory, skip to [installation](#install-the-plugin). Otherwise, clone the repository or use your existing checkout.
@@ -26,32 +43,32 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 ```
 
-The build creates a local marketplace in `build`, including the hidden file `.agents/plugins/marketplace.json` and the self-contained plugin in `plugins/codex-session-explorer`. If you move the build, include hidden files. The source directory `plugin/` contains only the package template.
+The build creates a local marketplace in `build`, including the hidden file `.agents/plugins/marketplace.json` and the self-contained plugin in `plugins/codex-session-trajectory`. If you move the build, include hidden files. The source directory `plugin/` contains only the package template.
 
 ### Install the plugin
 
-Codex Session Trajectory was previously called Codex Session Explorer. It keeps the original plugin and marketplace IDs so existing installations can receive updates.
+The plugin ID is `codex-session-trajectory@session-trajectory-local`. If you have the previous release installed, [migrate your installation](#migrate-an-existing-installation) first.
 
 **These commands add the marketplace and enable the plugin in your active Codex profile.** Keep the `build` directory accessible at the path you register.
 
 ```sh
 codex plugin marketplace add "$PWD/build"
-codex plugin add codex-session-explorer@session-explorer-local
+codex plugin add codex-session-trajectory@session-trajectory-local
 ```
 
 Quit Codex Desktop completely and reopen it. Open a conversation, then choose **+ → More tools… → Plugins and MCPs → Codex Session Trajectory** in the right sidebar. Menu labels vary by client version. The plugin registers a single entry point inside a conversation. Opening it requires no prompt or model call.
 
 If Codex omits the thread ID or the plugin can’t find the log, enter the full UUID of a local conversation. You can copy it from the conversation link. The plugin accepts neither file paths nor partial IDs and never falls back to the most recently active session.
 
-To troubleshoot installation, check `codex plugin list --marketplace session-explorer-local --json` and `node --version`. If you’re upgrading from a version without an **Apply** button, restart Codex once.
+To troubleshoot installation, check `codex plugin list --marketplace session-trajectory-local --json` and `node --version`. If you’re upgrading from a version without an **Apply** button, restart Codex once.
 
 ### Update during development
 
-If you’ve already installed `codex-session-explorer@session-explorer-local`, run `npm run deploy:local` from the repository root. This builds the project and replaces the cached build of plugin version 0.1.0 under `CODEX_HOME`. If you’ve already built and tested the project, run `node scripts/deploy.mjs` instead. Running `npm run build` alone leaves the installed version unchanged.
+If you’ve already installed `codex-session-trajectory@session-trajectory-local`, run `npm run deploy:local` from the repository root. This builds the project and replaces the cached build of plugin version 0.1.0 under `CODEX_HOME`. If you’ve already built and tested the project, run `node scripts/deploy.mjs` instead. Running `npm run build` alone leaves the installed version unchanged.
 
 With a session open, the panel checks the build ID every 10 seconds and whenever you return to the tab. When an update is available, click **Apply** to reload the log, interface, and event parser. The panel keeps the selected event if it can match the record. It also retains the active tab, search, collapsed groups, and zoom level in memory. The **↻** button refreshes session data.
 
-The local launcher in `dist/server.mjs` keeps the MCP connection open. The app-only tool `explorer_build` returns build information and, after you click **Apply**, sends the UI code in chunks. The build bundles the interface, styles, and history reader in a single `dist/release.json` file that the installer replaces atomically.
+The local launcher in `dist/server.mjs` keeps the MCP connection open. The app-only tool `trajectory_build` returns build information and, after you click **Apply**, sends the UI code in chunks. The build bundles the interface, styles, and history reader in a single `dist/release.json` file that the installer replaces atomically.
 
 Install only builds you trust. The plugin never executes log contents as code. Restart Codex after changing the launcher or tool registration. If you change the manifest or MCP configuration, reinstall the package from the local marketplace.
 
@@ -60,8 +77,8 @@ Install only builds you trust. The plugin never executes log contents as code. R
 Remove the plugin and its marketplace from the active profile with these commands. Your session logs stay in place.
 
 ```sh
-codex plugin remove codex-session-explorer@session-explorer-local
-codex plugin marketplace remove session-explorer-local
+codex plugin remove codex-session-trajectory@session-trajectory-local
+codex plugin marketplace remove session-trajectory-local
 ```
 
 ## Explore a conversation
@@ -142,11 +159,11 @@ For messages, reasoning summaries, and compaction summaries, **Preview** renders
 
 When a message uses the Codex Desktop `Files mentioned by the user` template, the list shows the prompt and a paperclip with the file count. If a message contains only verified images, the list shows their filenames. The parser checks the structure, names, paths, and associated blocks. It preserves the original text for unfamiliar formats. **Summary** shows the prompt and attachments. **Raw** and **Source** expose the underlying records and their locations.
 
-Codex Desktop can log a message with attachments in two formats. The explorer combines them into one row and shows the embedded image when both records belong to the same turn and have identical text, including file descriptions and any `Referenced chats with Codex` section. Only image resize notices may appear between them. These notices remain separate context events. **Source** lists both message records.
+Codex Desktop can log a message with attachments in two formats. The panel combines them into one row and shows the embedded image when both records belong to the same turn and have identical text, including file descriptions and any `Referenced chats with Codex` section. Only image resize notices may appear between them. These notices remain separate context events. **Source** lists both message records.
 
 The panel loads embedded PNG, JPEG, WebP, and GIF images from `input_image` in chunks when you open **Preview**. Click a thumbnail to enlarge it and press **Esc** to close it.
 
-If the log contains only `local_image`, click **Show file from disk** to load the current file. It must be inside your home directory, no larger than 12 MiB, and have no symbolic or hard links. The file may have changed or disappeared since the session. The app-only tool `explorer_preview_image` accepts a snapshot ID, event ID, and attachment index. The plugin never opens paths found in Markdown or plain text.
+If the log contains only `local_image`, click **Show file from disk** to load the current file. It must be inside your home directory, no larger than 12 MiB, and have no symbolic or hard links. The file may have changed or disappeared since the session. The app-only tool `trajectory_preview_image` accepts a snapshot ID, event ID, and attachment index. The plugin never opens paths found in Markdown or plain text.
 
 ### Get help in context
 
@@ -180,10 +197,23 @@ The plugin calculates both cache metrics before rounding. A dash indicates missi
 
 ## Architecture
 
-1. **Launch.** The [manifest](plugin/.codex-plugin/plugin.json) and [MCP configuration](plugin/.mcp.json) start a local Node.js process over stdio. The [server](src/server/main.ts) registers `open_session_explorer` with no arguments, `ui.visibility = ["app"]`, and `openai/ui.entrypoints = [{type: "thread"}]`. It serves the UI at `ui://codex-session-explorer/viewer.html` with MIME type `text/html;profile=mcp-app`.
+1. **Launch.** The [manifest](plugin/.codex-plugin/plugin.json) and [MCP configuration](plugin/.mcp.json) start a local Node.js process over stdio. The [server](src/server/main.ts) registers `open_session_trajectory` with no arguments, `ui.visibility = ["app"]`, and `openai/ui.entrypoints = [{type: "thread"}]`. It serves the UI at `ui://codex-session-trajectory/viewer.html` with MIME type `text/html;profile=mcp-app`.
 2. **Find the session.** The plugin reads `_meta.thread_id` or `_meta.threadId` from the current call. If they conflict, it asks you to choose the session. The [file reader](src/server/files.ts) verifies the full ID in the `session_meta` header and reads `rollout-*.jsonl` and `.jsonl.zst` files from `sessions/` and `archived_sessions/` under `CODEX_HOME` (default `~/.codex`). For segmented histories, it uses `history_base`, the record number, and the byte boundary in the decompressed stream. If an earlier segment is missing, the panel marks the visible history as incomplete.
 3. **Build the event list.** The [event parser](src/server/project.ts) combines `event_msg`, `response_item`, `turn_context`, `token_usage_record`, and `item_started` / `item_completed` records. It pairs calls with results by ID and identifies turns from explicit boundaries, IDs, and available messages. Summaries and details are separate. Each snapshot has a random key valid only within its MCP process.
-4. **Display the data.** The [interface](src/ui/main.tsx) uses React, TanStack Virtual, and an [SVG timeline](src/ui/Timeline.tsx). The [MCP Apps adapter](src/ui/bridge.ts) handles the handshake, results, and theme changes. The viewer tools are app-only. They return data to the component in `_meta.explorer`, leave `content` empty, and omit `structuredContent`. The server assembles a single HTML document from the JavaScript and CSS in the [installed build](scripts/build.mjs).
+4. **Display the data.** The [interface](src/ui/main.tsx) uses React, TanStack Virtual, and an [SVG timeline](src/ui/Timeline.tsx). The [MCP Apps adapter](src/ui/bridge.ts) handles the handshake, results, and theme changes. The viewer tools are app-only. They return data to the component in `_meta.trajectory`, leave `content` empty, and omit `structuredContent`. The server assembles a single HTML document from the JavaScript and CSS in the [installed build](scripts/build.mjs).
+
+### MCP tools
+
+All six tools are private to the panel. Only `open_session_trajectory` appears as a thread entry point.
+
+| Tool | Purpose |
+| --- | --- |
+| `open_session_trajectory` | Open the conversation identified by the host. |
+| `trajectory_read_session` | Load or refresh a session by its full UUID. |
+| `trajectory_inspect_event` | Fetch details for an event in a snapshot. |
+| `trajectory_preview_image` | Read a chunk of an image attached to an event. |
+| `trajectory_save_layout` | Save panel dimensions and the token display preference. |
+| `trajectory_build` | Check the installed build and fetch UI updates. |
 
 ## Privacy and limits
 
@@ -192,7 +222,7 @@ The plugin calculates both cache metrics before rounding. A dash indicates missi
 ### Local storage and access
 
 - The plugin reads logs without modifying them. It uses no HTTP requests, ChatGPT API calls, databases, telemetry, or remote resources. Help works offline. The component’s content security policy blocks network requests. The plugin never runs commands from the log.
-- `explorer_save_layout` saves inspector width, height, and the token breakdown preference to `$CODEX_HOME/session-explorer-layout.json` (default `~/.codex/session-explorer-layout.json`).
+- `trajectory_save_layout` saves inspector width, height, and the token breakdown preference to `$CODEX_HOME/session-trajectory-layout.json` (default `~/.codex/session-trajectory-layout.json`).
 - When you open a session, the plugin lists filenames and checks file attributes. It reads contents only for the selected ID and referenced segments. If several files match, it prefers the most recently modified one. It excludes linked files and paths outside the allowed roots. It never scans the contents of all conversations in the background.
 - Cloud-only conversations, temporary sessions without local logs, and missing segments are unavailable. A conversation visible in Codex may have no local file. Support for current-thread metadata depends on the client.
 

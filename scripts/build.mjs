@@ -2,7 +2,7 @@ import { build as vite } from 'vite'
 import { build } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { rename, cp, writeFile, mkdir, readFile } from 'node:fs/promises'
-const root = 'build/plugins/codex-session-explorer'
+const root = 'build/plugins/codex-session-trajectory'
 const out = root + '/dist'
 await mkdir('build/.agents/plugins', { recursive: true })
 await cp('marketplace.json', 'build/.agents/plugins/marketplace.json')
@@ -26,7 +26,7 @@ const result = await vite({
     write: false,
     target: 'es2022',
     cssCodeSplit: false,
-    lib: { entry: 'src/ui/main.tsx', name: 'Explorer', formats: ['iife'] },
+    lib: { entry: 'src/ui/main.tsx', name: 'Trajectory', formats: ['iife'] },
     rollupOptions: { output: { inlineDynamicImports: true } },
   },
   define: { 'process.env.NODE_ENV': '"production"' },

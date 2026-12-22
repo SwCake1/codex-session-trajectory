@@ -11,16 +11,16 @@ import { BUILD, OPEN, DETAIL, IMAGE, READ, UI, SAVE_LAYOUT, defaultLayout, type 
 import { uuid } from './files'
 import type { Snapshot } from './project'
 
-const server = new McpServer({ name: 'codex-session-explorer', version: '0.1.0' })
+const server = new McpServer({ name: 'codex-session-trajectory', version: '0.1.0' })
 const snapshots = new Map<string, Snapshot & { engine: typeof import('./engine') }>()
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true }
 const privateMeta = { 'openai/visibility': 'private', ui: { visibility: ['app'] } }
-const reply = (value: Reply) => ({ content: [], _meta: { explorer: value } })
+const reply = (value: Reply) => ({ content: [], _meta: { trajectory: value } })
 const unavailable = (message: string) => reply({ state: 'unavailable', message })
 const stale = () => unavailable('Снимок больше недоступен. Обновите панель.')
 
 // Sandboxed MCP Apps may have no localStorage. Store the panel layout separately from session logs.
-const layoutFile = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'session-explorer-layout.json')
+const layoutFile = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'session-trajectory-layout.json')
 const dimensions = z.strictObject({
   width: z.number().int().min(300).max(32768),
   height: z.number().int().min(160).max(32768),

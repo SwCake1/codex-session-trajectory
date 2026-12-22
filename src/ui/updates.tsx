@@ -24,7 +24,7 @@ export interface View {
 type Mount = (view: View) => void
 declare global {
   interface Window {
-    explorerMount?: Mount
+    trajectoryMount?: Mount
   }
 }
 
@@ -44,8 +44,8 @@ async function download(version: string) {
   script.textContent = js
   document.body.append(script)
   script.remove()
-  const mount = window.explorerMount
-  delete window.explorerMount
+  const mount = window.trajectoryMount
+  delete window.trajectoryMount
   if (!mount) throw Error('Не удалось загрузить интерфейс. Переоткройте панель.')
   return { mount, css }
 }
@@ -109,7 +109,7 @@ export function Updates({ view, busy }: { view: () => View; busy: boolean }) {
       if (check.state !== 'build' || check.version !== version)
         throw Error('Сборка изменилась. Повторите попытку.')
       if (!active.current) return
-      const style = document.getElementById('explorer-css')!
+      const style = document.getElementById('trajectory-css')!
       const old = style.textContent
       style.textContent = css
       try {

@@ -43,9 +43,9 @@ answer.content +=
 const f = await fixture(demo)
 const testHome = await realpath(f.home)
 const root = join(f.home, 'package')
-await cp(resolve('build/plugins/codex-session-explorer'), root, { recursive: true })
+await cp(resolve('build/plugins/codex-session-trajectory'), root, { recursive: true })
 const descriptor = JSON.parse(await readFile(join(root, '.mcp.json'), 'utf8')).mcpServers[
-  'codex-session-explorer'
+  'codex-session-trajectory'
 ]
 const extraEvents = 5600
 const history = await fixture([
@@ -80,36 +80,39 @@ try {
   assert.equal(contents[0].mimeType, 'text/html;profile=mcp-app')
   const pageHTML = contents[0].text
   const missing = await rpc(OPEN)
-  assert.equal(missing._meta.explorer.state, 'unavailable')
-  assert.equal((await rpc(OPEN, {}, { threadId: id, thread_id: other }))._meta.explorer.state, 'unavailable')
-  assert.equal((await rpc(OPEN, {}, { thread_id: other }))._meta.explorer.state, 'unavailable')
+  assert.equal(missing._meta.trajectory.state, 'unavailable')
+  assert.equal(
+    (await rpc(OPEN, {}, { threadId: id, thread_id: other }))._meta.trajectory.state,
+    'unavailable',
+  )
+  assert.equal((await rpc(OPEN, {}, { thread_id: other }))._meta.trajectory.state, 'unavailable')
   const initial = await rpc(OPEN, {}, { thread_id: id })
-  assert.equal(initial._meta.explorer.state, 'session')
+  assert.equal(initial._meta.trajectory.state, 'session')
   assert.deepEqual(initial.content, [])
   assert.equal(initial.structuredContent, undefined)
   assert.equal(JSON.stringify(initial).includes('DO_NOT_SEND'), false)
   assert.ok(!JSON.stringify(initial).includes(png))
-  const { handle, data } = initial._meta.explorer
+  const { handle, data } = initial._meta.trajectory
   const userKey = data.events.find((e) => e.kind === 'user').key
   const imageDetail = await rpc(DETAIL, { key: userKey, handle })
-  assert.equal(imageDetail._meta.explorer.detail.source.length, 2)
+  assert.equal(imageDetail._meta.trajectory.detail.source.length, 2)
   assert.ok(!JSON.stringify(imageDetail).includes(png))
-  assert.equal(imageDetail._meta.explorer.detail.parts[1].source, 'embedded')
+  assert.equal(imageDetail._meta.trajectory.detail.parts[1].source, 'embedded')
   assert.equal(
-    (await rpc(IMAGE, { handle, key: userKey, index: 7, offset: 0 }))._meta.explorer.state,
+    (await rpc(IMAGE, { handle, key: userKey, index: 7, offset: 0 }))._meta.trajectory.state,
     'unavailable',
   )
   const invalid = await rpc(IMAGE, { handle, key: userKey, index: 0, offset: 0, path: '/tmp/image.png' })
-  assert.ok(invalid.isError || !invalid._meta?.explorer?.chunk)
+  assert.ok(invalid.isError || !invalid._meta?.trajectory?.chunk)
   const key = data.events.find((e) => e.call === 'test-run').key
   const rawKeys = data.records.flatMap((r, i) => (r.eventKey === key ? ['r' + i] : []))
   assert.equal(data.records.length, demo.length)
   assert.equal(rawKeys.length, 3)
-  const rawDetail = (await rpc(DETAIL, { key: rawKeys[2], handle }))._meta.explorer.detail
+  const rawDetail = (await rpc(DETAIL, { key: rawKeys[2], handle }))._meta.trajectory.detail
   assert.equal(rawDetail.source.length, 1)
   assert.equal(JSON.parse(rawDetail.raw).payload.type, 'exec_command_end')
-  assert.equal((await rpc(DETAIL, { key, handle }))._meta.explorer.state, 'detail')
-  assert.equal((await rpc(DETAIL, { key, handle: 'expired' }))._meta.explorer.state, 'unavailable')
+  assert.equal((await rpc(DETAIL, { key, handle }))._meta.trajectory.state, 'detail')
+  assert.equal((await rpc(DETAIL, { key, handle: 'expired' }))._meta.trajectory.state, 'unavailable')
   let longResult
   const long = new Client({ name: 'long-test', version: '1.0' })
   try {
@@ -121,7 +124,7 @@ try {
       }),
     )
     longResult = await long.callTool({ name: OPEN, arguments: {}, _meta: { thread_id: id } })
-    const summary = longResult._meta.explorer
+    const summary = longResult._meta.trajectory
     const checkHistory = (events) => {
       assert.ok(events.some((e) => e.call === 'test-run'))
       assert.deepEqual(
@@ -131,7 +134,7 @@ try {
     }
     checkHistory(summary.data.events)
     const refresh = await long.callTool({ name: READ, arguments: { id, previous: summary.handle } })
-    checkHistory(refresh._meta.explorer.data.events)
+    checkHistory(refresh._meta.trajectory.data.events)
   } finally {
     await long.close()
   }
@@ -187,7 +190,7 @@ try {
     await page.exposeFunction('callLocal', async (name, args) => {
       if (name === IMAGE) imageRequests++
       const result = await rpc(name, args)
-      if (name === SAVE_LAYOUT) saves.push({ args, result: result._meta?.explorer })
+      if (name === SAVE_LAYOUT) saves.push({ args, result: result._meta?.trajectory })
       return result
     })
     await page.exposeFunction('recordLink', (url) => opened.push(url))
@@ -641,7 +644,7 @@ try {
         JSON.stringify(saved) || 'No layout save, width ' + (await element('aside').boundingBox()).width,
       )
       assert.deepEqual(
-        JSON.parse(await readFile(join(f.home, 'session-explorer-layout.json'), 'utf8')),
+        JSON.parse(await readFile(join(f.home, 'session-trajectory-layout.json'), 'utf8')),
         expected,
       )
     }
@@ -772,7 +775,7 @@ try {
     await grip.dblclick()
     await checkLayout(365, 270)
     await boot(longResult)
-    const longEvents = longResult._meta.explorer.data.events
+    const longEvents = longResult._meta.trajectory.data.events
     const last = longEvents.at(-1)
     const earlyTool = longEvents.find((e) => e.call === 'test-run')
     await element(`[data-key="${last.key}"]`).waitFor()
@@ -788,7 +791,7 @@ try {
     await recordsButton.click()
     await page.waitForTimeout(100)
     const [rawKey, rawOffset] = await topRow()
-    assert.equal(longResult._meta.explorer.data.records[Number(rawKey.slice(1))].eventKey, firstKey)
+    assert.equal(longResult._meta.trajectory.data.records[Number(rawKey.slice(1))].eventKey, firstKey)
     assert.equal(rawOffset, offset)
     await recordsButton.click()
     assert.equal(await frame.getByText(/Загрузить ещё/).count(), 0)
@@ -808,8 +811,8 @@ try {
     assert.equal(await element('.event').count(), 2)
     assert.equal(await types.getAttribute('data-active'), 'true')
     const large = await rpc(OPEN, {}, { thread_id: id })
-    large._meta.explorer.layout = { ...large._meta.explorer.layout, tokensOpen: true }
-    large._meta.explorer.data.tokens = {
+    large._meta.trajectory.layout = { ...large._meta.trajectory.layout, tokensOpen: true }
+    large._meta.trajectory.data.tokens = {
       total_tokens: 31310000,
       input_tokens: 31200000,
       cached_input_tokens: 30117000,
@@ -844,7 +847,7 @@ try {
     }
     await page.setViewportSize({ width: 1080, height: 740 })
     const noCache = structuredClone(initial)
-    noCache._meta.explorer.data.tokens = {
+    noCache._meta.trajectory.data.tokens = {
       total_tokens: 1100,
       input_tokens: 1000,
       output_tokens: 100,

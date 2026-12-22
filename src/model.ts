@@ -128,9 +128,9 @@ export interface Detail {
 }
 export const defaultLayout = { width: 365, height: 330 }
 export type Layout = typeof defaultLayout & { tokensOpen?: boolean }
-export const SAVE_LAYOUT = 'explorer_save_layout'
-export const BUILD = 'explorer_build'
-export const IMAGE = 'explorer_preview_image'
+export const SAVE_LAYOUT = 'trajectory_save_layout'
+export const BUILD = 'trajectory_build'
+export const IMAGE = 'trajectory_preview_image'
 export type Reply =
   | { state: 'image'; chunk: string; more: boolean }
   | { state: 'build'; version: string; restart: boolean; chunk?: string; more?: boolean }
@@ -138,7 +138,7 @@ export type Reply =
   | { state: 'unavailable'; message: string }
   | { state: 'session'; layout: Layout; handle: string; data: Summary }
   | { state: 'detail'; detail: Detail }
-export const OPEN = 'open_session_explorer'
-export const READ = 'explorer_read_session'
-export const DETAIL = 'explorer_inspect_event'
-export const UI = 'ui://codex-session-explorer/viewer.html'
+export const OPEN = 'open_session_trajectory'
+export const READ = 'trajectory_read_session'
+export const DETAIL = 'trajectory_inspect_event'
+export const UI = 'ui://codex-session-trajectory/viewer.html'

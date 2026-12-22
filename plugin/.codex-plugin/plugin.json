@@ -1,5 +1,5 @@
 {
-  "name": "codex-session-explorer",
+  "name": "codex-session-trajectory",
   "version": "0.1.0",
   "description": "Inspect local Codex turns, model activity and tool calls from the conversation panel.",
   "mcpServers": "./.mcp.json",
