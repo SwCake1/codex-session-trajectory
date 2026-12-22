@@ -1,136 +1,196 @@
 # Codex Session Explorer
 
-Локальный плагин для правой панели текущего диалога Codex Desktop. В одной ленте можно проследить запрос, сообщения модели, вызовы инструментов и их результаты. При нажатии **⌥ Option + клик** на macOS или **Alt + клик** на других платформах открывается краткое объяснение выбранного поля.
+Follow a prompt through model responses, tool calls, and results in the right sidebar of Codex Desktop. Select an event to inspect its details, or **⌥ Option-click** on macOS or **Alt-click** on other platforms to see what a field means.
 
-![Лента и инспектор на синтетической сессии](docs/trajectory.png)
+![Timeline and event inspector for a sample Codex session](docs/trajectory.png)
 
-На обоих снимках синтетические данные. Это встроенный интерфейс MCP Apps, который запускает Codex. Отдельный HTTP-сервер и API-ключ для просмотра не нужны.
+The plugin runs locally as an MCP App inside Codex. It reads the current conversation’s local log without a separate HTTP server or API key. The interface includes Russian labels, which this guide describes in English. Both screenshots use synthetic data.
 
-## Быстрый старт
+## Quick start
 
-Понадобятся Codex Desktop с поддержкой [Thread Entrypoint](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint), Codex CLI с командами `codex plugin` и Node.js 24 с Zstandard. В окружении приложения должна быть доступна команда `node`. Для воспроизводимой сборки понадобится npm.
+You’ll need Codex Desktop with [Thread Entrypoint](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#thread-entrypoint) support, a Codex CLI version that includes `codex plugin`, and Node.js 24 with Zstandard support. Make sure Codex Desktop can find `node` on its `PATH`. Building from source also requires npm.
 
-Из корня исходников выполните следующие команды. Если уже есть готовая папка `build`, переходите к подключению.
+### Build from source
+
+Run these commands from the repository root. If you already have a complete `build` directory, skip to [installation](#install-the-plugin).
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 ```
 
-В каталоге `build` появится локальный marketplace, включая скрытый `.agents/plugins/marketplace.json` и автономный плагин `plugins/codex-session-explorer`. При переносе сохраняйте скрытые файлы. Папка `plugin/` в исходниках содержит только шаблон пакета.
+The build creates a local marketplace in `build`, including the hidden file `.agents/plugins/marketplace.json` and the self-contained plugin in `plugins/codex-session-explorer`. If you move the build, include hidden files. The source directory `plugin/` contains only the package template.
 
-### Подключение в свой профиль
+### Install the plugin
 
-**Следующие две команды добавляют marketplace и подключают плагин к активному профилю Codex.** Выполняйте их, только если хотите изменить настройки этого профиля. Путь к `build` должен оставаться доступным.
+**These commands add the marketplace and enable the plugin in your active Codex profile.** Keep the `build` directory accessible at the path you register.
 
 ```sh
 codex plugin marketplace add "$PWD/build"
 codex plugin add codex-session-explorer@session-explorer-local
 ```
 
-Полностью закройте и заново откройте Codex Desktop. В нужном диалоге откройте правую панель, затем **+ → More tools… → Plugins and MCPs → Codex Session Explorer**. Названия пунктов зависят от версии клиента. Плагин регистрирует только вход внутри диалога. Запрос к модели для открытия не нужен.
+Quit Codex Desktop completely and reopen it. Open a conversation, then choose **+ → More tools… → Plugins and MCPs → Codex Session Explorer** in the right sidebar. Menu labels vary by client version. The plugin registers a single entry point inside a conversation. Opening it requires no prompt or model call.
 
-Если Codex не передал ID или журнал не найден, панель попросит полный UUID локального диалога. Например, возьмите его из ссылки на диалог. Пути к файлам, сокращённые ID и выбор «последней активной» сессии не поддерживаются.
+If Codex omits the thread ID or the plugin can’t find the log, enter the full UUID of a local conversation. You can copy it from the conversation link. The plugin accepts neither file paths nor partial IDs and never falls back to the most recently active session.
 
-Для диагностики проверьте `codex plugin list --marketplace session-explorer-local --json` и `node --version`. Для первого перехода со старой версии без кнопки «Применить» потребуется один полный перезапуск Codex.
+To troubleshoot installation, check `codex plugin list --marketplace session-explorer-local --json` and `node --version`. If you’re upgrading from a version without an **Apply** button, restart Codex once.
 
-### Обновление во время разработки
+### Update during development
 
-Для уже установленного `codex-session-explorer@session-explorer-local` выполните в корне проекта `npm run deploy:local`. Команда собирает проект и заменяет сборку в локальном кэше плагина 0.1.0 под `CODEX_HOME`. Если проект уже собран и проверен, используйте `node scripts/deploy.mjs`. Обычная команда `npm run build` оставляет установленную версию без изменений.
+If you’ve already installed `codex-session-explorer@session-explorer-local`, run `npm run deploy:local` from the repository root. This builds the project and replaces the cached build of plugin version 0.1.0 under `CODEX_HOME`. If you’ve already built and tested the project, run `node scripts/deploy.mjs` instead. Running `npm run build` alone leaves the installed version unchanged.
 
-Панель с открытой сессией проверяет идентификатор сборки раз в 10 секунд и при возвращении на вкладку. При изменении появится «Доступно обновление · Применить». Нажмите «Применить», чтобы перечитать журнал, заменить интерфейс и загрузить обновлённый разбор событий. Выбор события сохраняется, если запись можно сопоставить. Вкладка, поиск, сворачивание и масштаб переносятся в памяти. Кнопка ↻ по-прежнему обновляет данные.
+With a session open, the panel checks the build ID every 10 seconds and whenever you return to the tab. When an update is available, click **Apply** to reload the log, interface, and event parser. The panel keeps the selected event if it can match the record. It also retains the active tab, search, collapsed groups, and zoom level in memory. The **↻** button refreshes session data.
 
-Локальный загрузчик `dist/server.mjs` поддерживает соединение MCP. Через закрытый для модели инструмент `explorer_build` панель получает сведения о сборке, а после нажатия кнопки — код интерфейса частями. Интерфейс, стили и модуль чтения истории собираются в один атомарно заменяемый `dist/release.json`. Устанавливайте только доверенные сборки. Содержимое журналов не используется как код. Изменение загрузчика или регистрации инструментов требует перезапуска Codex. При изменении манифеста или конфигурации MCP переустановите пакет через локальный marketplace.
+The local launcher in `dist/server.mjs` keeps the MCP connection open. The app-only tool `explorer_build` returns build information and, after you click **Apply**, sends the UI code in chunks. The build bundles the interface, styles, and history reader in a single `dist/release.json` file that the installer replaces atomically.
 
-Чтобы отключить плагин и убрать его локальный marketplace из этого профиля, используйте команды ниже. Исходные журналы остаются на месте.
+Install only builds you trust. The plugin never executes log contents as code. Restart Codex after changing the launcher or tool registration. If you change the manifest or MCP configuration, reinstall the package from the local marketplace.
+
+### Uninstall
+
+Remove the plugin and its marketplace from the active profile with these commands. Your session logs stay in place.
 
 ```sh
 codex plugin remove codex-session-explorer@session-explorer-local
 codex plugin marketplace remove session-explorer-local
 ```
 
-## Как разбирать диалог
+## Explore a conversation
 
-- Нажмите **Сессия**, чтобы посмотреть ID, доступные модели, сведения о клиенте, Git и счётчики. В шапке видна последняя встреченная модель. Время отображается в локальном часовом поясе. Нажатие времени в инспекторе переключает его на Unix-время в миллисекундах.
-- На шкале **Input** показывает входные и служебные события, **Model** — события модели, **Tools** — вызовы. Нажмите метку, чтобы перейти к записи. Протяните мышью по шкале, чтобы оставить события, пересекающие диапазон. Цвет ошибки дополнен значком в ленте.
-- Разведите или сведите два пальца на трекпаде над шкалой, чтобы изменить масштаб под указателем (1–128×). Для прокрутки проведите двумя пальцами влево или вправо. С мышью работают Ctrl/⌘ + колесо и обычная прокрутка. Справа доступны +, − и сброс по нажатию на значение масштаба. Когда шкала в фокусе, работают клавиши +, − и 0.
-- **Duration** переключает пропорциональное время с паузами и равные деления по операциям. На временной шкале одиночная метка без длительности остаётся точкой, записи без времени доступны в последовательном режиме. Ширина коротких меток увеличена для попадания мышью.
-- **Turns** сворачивает ходы, стрелка возле хода сворачивает его отдельно. **Subcalls** скрывает вложенные вызовы, если в журнале есть явная связь с родителем. Инспектор сохраняет выбор при сворачивании. Чтобы скрыть все вызовы, снимите галочку **Инструменты** в меню **Типы**.
-- **Типы** рядом с поиском фильтруют ленту и шкалу. Нажмите **Снять всё**, затем отметьте нужные строки. Раскройте «Инструменты» или «Прочие события» для выбора по названию. Числа показывают количество загруженных событий до фильтрации. **Выбрать всё** возвращает все типы, сохраняя поиск и диапазон.
-- **/** переводит фокус в поиск. Запрос `tool:exec_command duration:>1s` находит долгие вызовы, `status:error` показывает ошибки. Поддерживаются `turn:2`, `type:assistant`, `model:gpt` и сравнения длительности через `<` или `>` с `ms`, `s`, `m`. Пробел объединяет условия по И. Поиск охватывает краткие записи всей доступной истории, включая свёрнутые.
-- **↑ / ↓** перемещают выбор. Щелчок открывает детали справа, на узкой панели снизу. Перетащите границу, чтобы изменить размер. Ширина справа и высота снизу запоминаются отдельно для всех диалогов. Двойной щелчок сбрасывает размер текущей панели. **Esc** закрывает подсказку, очищает поиск или диапазон и затем закрывает инспектор.
-- В зависимости от записи доступны **Summary / Preview / Raw / Source** или **Summary / Payload / Result / Schema / Timing**. По умолчанию открывается **Preview**. При переходе между событиями сохраняется последняя выбранная вкладка. Если нужной вкладки нет, временно открывается Summary. В Source указаны файл, строка, ordinal при наличии и тип события. Для инструмента источники приведены внизу Summary. Кнопка обновления перечитывает журнал вручную.
+Click **Session** to see the thread ID, available models, client and Git metadata, and usage counters. The header shows the last model recorded in the log. Times use your local time zone. Click a timestamp in the inspector to switch to Unix time in milliseconds.
 
-### Автопроверка, настройки и окружение
+### Navigate the timeline
 
-При распознавании этих событий одна запись остаётся одной строкой. Если структура неизвестна, запись остаётся в **Прочих событиях**. Исходные поля и номер строки можно проверить в Raw и Source с обычными ограничениями на длину и скрытые данные.
+- **Input** shows input and system events, **Model** shows model activity, and **Tools** shows tool calls. Click a marker to jump to its event. Drag across the timeline to keep only events that overlap the selected range. Errors have a distinct color and an icon in the event list.
+- **Zoom and scroll.** Pinch on a trackpad to zoom around the pointer from 1× to 128×. Swipe horizontally with two fingers to pan. With a mouse, hold Ctrl or ⌘ and scroll to zoom, or scroll normally to pan. Use **+** and **−** on the right and click the zoom value to reset. When the timeline has focus, press **+**, **−**, or **0**.
+- **Duration** switches between elapsed time, including pauses, and evenly spaced operations. In elapsed-time mode, a single timestamp without a duration appears as a point. Switch to sequential mode to see entries without timestamps. Short markers have wider click targets.
+- **Turns** collapses all turns. Use the arrow beside a turn to collapse it individually. **Subcalls** hides nested calls when the log explicitly identifies their parent. Collapsing a group preserves the inspector selection. To hide all tool calls, clear **Tools** in the **Types** menu.
 
-- **Автопроверка** (`type:review`) — только `raw_response_completed` с моделью и родительским ходом в `guardian`. Preview показывает ID ответа, сведения об ошибке и собственные токены проверки. Эти токены отдельно к итогу сессии не прибавляются. Само завершение проверки не означает разрешения действия.
-- **Настройки** (`type:settings`) сравнивают соседние снимки `thread_settings_applied`. В **Типах** можно выбрать первый снимок, изменения или повторы. В Preview изменённые параметры собраны в таблице «Было / Стало».
-- **Окружение** (`type:environment`) показывает полные снимки и обновления `world_state`. Одно обновление может попасть в несколько подтипов. Достаточно выбрать любой из них, повторных строк в ленте не будет. Сумма счётчиков подтипов может превышать число событий.
-- **Доп. инструменты** в «Окружении» — объявления `additional_tools`. Раскройте группу и инструмент в Preview, чтобы посмотреть описание и схему. Объявления не увеличивают счётчик вызовов.
+### Filter and search
 
-### Строки инструментов и сжатие контекста
+The **Types** menu next to search filters both the list and the timeline. Choose **Clear all**, then select the categories you want. Expand **Tools** or **Other events** to filter by name. Counts show all loaded events before filtering. **Select all** restores every type while preserving the search query and time range.
 
-Для известных инструментов лента показывает команду без стандартной оболочки, имена изменённых файлов, имя изображения, запрос поиска, путь в репозитории или задачу агента. Значки различают чтение, изменение, поиск, команды, изображения, субагентов и ожидание. Счётчики `+ / −` относятся к строкам в патче и появляются только при наличии данных по всем файлам. Статус вызова показан отдельно. Неизвестные форматы сохраняют обычное превью. Поиск учитывает и его исходный текст. Аргументы и результат доступны в инспекторе.
+Press **/** to focus search. Separate terms with spaces to require every condition. Search covers event summaries across the entire loaded history, including collapsed groups.
 
-**Сжатие контекста** отделяет окна истории. Номер берётся из `window_number`. Стрелка показывает входящие токены двух ближайших записанных запросов, процент — изменение относительно первого. Запросы могут относиться к разным ходам и содержать разные данные, поэтому процент нельзя считать точной экономией. Для сравнения используются `usage` и `last_token_usage`, без накопительных итогов, повторных снимков с тем же итогом и пустых сбросов. Недоступные значения обозначены прочерком.
-
-В **Preview** и **Summary** доступны точные значения, Cache hit и число элементов в `replacement_history`, если оно записано. Preview форматирует резюме в Markdown и пропускает известное стандартное вступление. **`</>`** показывает текст вместе с ним. Подтверждение **Сжатие завершено** остаётся отдельной записью со своим источником.
-
-### Preview и сообщения с вложениями
-
-У вызовов **image_view** и **view_image** вкладка **Preview** автоматически загружает текущую версию локального файла по пути из журнала. Кликните по миниатюре для увеличения. Ограничения на формат, размер и расположение файла те же, что для `local_image`.
-
-**Preview** для сообщений, резюме рассуждений и сжатия форматирует Markdown через [react-markdown](https://github.com/remarkjs/react-markdown), [remark-gfm](https://github.com/remarkjs/remark-gfm) и [rehype-highlight](https://github.com/rehypejs/rehype-highlight). Библиотеки включены в сборку. Код и HTML из текста не исполняются. Ссылки HTTP(S) открываются по клику через приложение. Изображения по ссылкам из Markdown заменяются подписями. Кнопка **`</>`** переключает форматирование и исходный текст. Копирование берёт выделение, а если его нет, весь текст Preview со служебными блоками.
-
-Для шаблона Codex Desktop `Files mentioned by the user` лента показывает запрос и скрепку с количеством файлов. Если сообщение содержит только подтверждённые изображения, видны имена файлов. Проверяются структура, имена, пути и связанные блоки. Неизвестный формат сохраняет исходный текст. В Summary видны запрос и вложения, в Raw и Source доступны записи журнала и их источники.
-
-Если Codex Desktop записал одно сообщение с вложением в двух форматах, лента объединяет их в одну строку и показывает встроенную копию изображения. Для этого обе записи должны относиться к одному ходу и содержать одинаковый текст с описанием файлов, включая раздел `Referenced chats with Codex`, если он есть. Между ними допустимы только уведомления об изменении размера изображения. Они остаются отдельными событиями контекста. В Source видны оба источника сообщения.
-
-Встроенные PNG, JPEG, WebP и GIF из `input_image` загружаются в панель частями только при открытии Preview. Клик увеличивает миниатюру, Esc закрывает её. Если записан только `local_image`, кнопка **Показать файл с диска** запрашивает текущую версию изображения в домашнем каталоге пользователя (до 12 МиБ, без символических и жёстких ссылок). Файл мог измениться или исчезнуть. Инструмент `explorer_preview_image` доступен только панели, принимает идентификаторы снимка, события и номер вложения. Пути из Markdown и обычного текста не открываются.
-
-### Справка по месту
-
-Удерживайте **Option** или **Alt** и щёлкните по событию, числу, полю JSON, дорожке, заголовку вкладки или переключателю. Обычное действие элемента при этом не выполняется. Для элемента в фокусе работают **?**, **Alt + Enter** и **F1**, если их передаёт клиент. Кнопка с книгой открывает общую справку.
-
-![Контекстная подсказка на узкой панели, синтетические данные](docs/explain.png)
-
-Тексты хранятся в [локальном справочнике](src/ui/help.tsx). Для неизвестных полей есть общее объяснение и ссылка на протокол. Подсказка поясняет **смысл записи**, без анализа или отправки текста переписки. Если в карточке есть ссылка, только явное нажатие передаёт клиенту фиксированный URL публичной документации. Плагин не подставляет в адрес ID, текст, запрос поиска или значения полей. Если клиент не открывает ссылки, адрес можно скопировать.
-
-## Архитектура
-
-1. [Манифест](plugin/.codex-plugin/plugin.json) и [конфигурация](plugin/.mcp.json) запускают локальный Node.js через stdio. [Сервер](src/server/main.ts) объявляет инструмент `open_session_explorer` с пустыми аргументами, `ui.visibility = ["app"]` и `openai/ui.entrypoints = [{type: "thread"}]`. UI предоставляется как `ui://codex-session-explorer/viewer.html` с MIME `text/html;profile=mcp-app`.
-2. Привязка берётся из метаданных конкретного вызова `_meta.thread_id` или `_meta.threadId`. При конфликте панель не выбирает сессию автоматически. [Чтение файлов](src/server/files.ts) проверяет полный ID в заголовке `session_meta` и читает `rollout-*.jsonl` и `.jsonl.zst` из `sessions/` и `archived_sessions/` под `CODEX_HOME` (по умолчанию `~/.codex`). Для истории из нескольких сегментов учитываются `history_base`, номер записи и граница байтов распакованного потока. Если предыдущий сегмент отсутствует, видимая часть помечена как неполная.
-3. [Проекция](src/server/project.ts) объединяет события `event_msg`, `response_item`, `turn_context`, `token_usage_record` и элементы `item_started` / `item_completed`. Вызов и ответ связываются по ID. Ходы определяются по явным границам, ID и доступным сообщениям. Сводка и детали разделены. Ключ снимка случаен и действует только внутри процесса MCP.
-4. [Интерфейс](src/ui/main.tsx) использует React, TanStack Virtual и [SVG-шкалу](src/ui/Timeline.tsx). [Адаптер MCP Apps](src/ui/bridge.ts) обрабатывает рукопожатие, результаты и смену темы. Данные передаются через `_meta.explorer` для компонента. Инструменты просмотра доступны только приложению, `content` пуст, `structuredContent` отсутствует. [Сборка](scripts/build.mjs) включает JavaScript и CSS в один HTML. Сервер формирует HTML из установленной сборки.
-
-### Что означают числа
-
-В строке «Токены» на голубом фоне сгруппированы вход ↓ и коэффициент чтения из кэша. Выход ↑ показан отдельно. По клику в той же строке появляются «Входящие», «Из кэша» и доля чтения из кэша в процентах. На узкой панели разбивка занимает место общих показателей. Повторный клик возвращает сводку. Счётчик записи в кэш доступен в деталях, если он есть в журнале. Панель запоминает выбор между диалогами.
-
-Шапка, ходы и строки расхода используют K (тысячи), M (миллионы) и B (миллиарды). Точные значения доступны при наведении и в деталях. Вход включает токены из кэша. «Входящие» в шапке («Без кэша» в деталях) показывают разность между входом и чтением из кэша. Рассуждения входят в выход. Cache hit показывает долю входа из кэша в процентах, Cache× — отношение чтения из кэша к входу без кэша. Обе метрики вычисляются до округления. При отсутствии данных или нулевом знаменателе показан прочерк.
-
-| Поле | Источник и ограничения |
+| Query | Matches |
 | --- | --- |
-| Длительность | Записанное значение имеет приоритет. Иначе берётся разность двух подтверждённых меток. Отсутствие измерения показано прочерком. Параллельные операции могут пересекаться. |
-| Первый токен | Только `time_to_first_token_ms` завершённого хода, если он записан. Шкала не заполняет промежутки предполагаемым временем модели. |
-| Сессия | Последний доступный `thread_token_usage` или `total_token_usage`. Кэш уже входит во входные токены, рассуждения — в выходные. |
-| Ход | `turn_token_usage` или помеченная Δ разность доступных накопительных снимков. При пропуске событий разность может охватывать дополнительные операции. Падение счётчика отменяет вычисление для этого хода. |
-| Запрос | `usage` или `last_token_usage`. Счётчики не распределяются по инструментам. |
-| Статус | Явный статус, код выхода или сигнал ошибки. Наличие ответа без признака успеха обозначается «Есть ответ». Непарный вызов без статуса остаётся неопределённым. |
+| `tool:exec_command duration:>1s` | Calls to `exec_command` that took longer than one second |
+| `status:error` | Errors |
+| `turn:2` | Events in the second turn |
+| `type:assistant` | Assistant messages |
+| `model:gpt` | Events whose model name matches `gpt` |
 
-## Локальность и ограничения
+Use `<` or `>` with `ms`, `s`, or `m` to compare durations.
 
-- Инструмент `explorer_save_layout` сохраняет ширину и высоту инспектора и состояние раскрытия токенов в `$CODEX_HOME/session-explorer-layout.json` (по умолчанию `~/.codex/session-explorer-layout.json`). Процесс читает журналы без записи, не использует HTTP, API ChatGPT, базы данных, телеметрию и сетевые ресурсы. Подсказки работают офлайн. CSP закрывает сетевые запросы компонента. Плагин не исполняет команды из журнала.
-- При открытии перечисляются имена файлов и проверяются их атрибуты. Содержимое читается для выбранного ID и указанных сегментов. Среди файлов одного диалога приоритет у последнего изменённого. Файлы со ссылками и пути за пределами корневых каталогов исключаются. Нет фонового чтения всех диалогов.
-- Сессии только в облаке, временные сессии без локальной записи и отсутствующие сегменты недоступны. Наличие сессии в интерфейсе Codex не гарантирует наличие файла. Поддержка метаданных текущего диалога зависит от клиента.
-- Журнал может содержать команды, персональные данные, пути и секреты. Даже краткий просмотр и буфер обмена могут их раскрыть. Raw — форматированное представление с ограничениями, без базовых инструкций, зашифрованных фрагментов и скрытых рассуждений. Полного обезличивания нет. Вложения передаются только по запросу панели для конкретного события.
-- Ограничения чтения составляют 96 МиБ на историю, 16 МиБ на строку, до 100 000 строк, 64 сегментов и 100 000 элементов каталогов. При открытии и обновлении сервер возвращает все краткие записи одним ответом. Подробности событий и изображения загружаются по запросу. Хранятся до трёх снимков на процесс. При вытеснении обновите панель. Подробные поля ограничены 24 000 символов, Raw — 32 000. Обрезанный текст заканчивается многоточием.
-- Поиск и шкала охватывают всю прочитанную историю с учётом фильтра типов. В диалогах с более чем 320 событиями лента открывается в конце. Автоматической подписки на активную сессию нет.
-- Формат журналов меняется. В старых версиях границы и некоторые связи могут отсутствовать. Схема доступна только при наличии записанного описания. Дочерние сессии агентов не подмешиваются в статистику родителя. Неизвестные события доступны для просмотра через Raw.
+### Inspect an event
 
-## Проверка
+Use **↑ / ↓** to move the selection. Click an event to open the inspector on the right, or at the bottom in a narrow panel. Drag the divider to resize it. The plugin remembers the side width and bottom height separately across conversations. Double-click the divider to reset the current layout. Press **Esc** to dismiss a hint, clear the search or time range, then close the inspector.
+
+Depending on the event, the inspector offers **Summary / Preview / Raw / Source** or **Summary / Payload / Result / Schema / Timing**. It opens **Preview** by default and remembers your last tab across events. If that tab is unavailable, it temporarily shows **Summary**.
+
+**Source** lists the file, line number, record ordinal when available, and event type. For tool calls, the sources appear at the bottom of **Summary**. Click **↻** to reread the log.
+
+### Automated reviews, settings, and environment
+
+Each recognized record appears as one row. Unrecognized formats stay under **Other events**. Check **Raw** and **Source** for the original fields and line number, subject to the usual length limits and redactions.
+
+- **Automated review** (`type:review`) covers only `raw_response_completed` records with a model and parent turn in `guardian`. **Preview** shows the response ID, error details, and the review’s own token usage. The plugin does not add these tokens to the session total a second time. A completed review alone does not imply approval.
+- **Settings** (`type:settings`) compares consecutive `thread_settings_applied` snapshots. Filter for the initial snapshot, changes, or repeats in **Types**. **Preview** shows changed values in a before-and-after table.
+- **Environment** (`type:environment`) includes full `world_state` snapshots and updates. An update may match several subtypes. Selecting any matching subtype shows the row once, so subtype counts can add up to more than the number of events.
+- **Additional tools** under **Environment** lists `additional_tools` declarations. Expand the group and a tool in **Preview** to see its description and schema. Declarations do not count as calls.
+
+### Tool calls and context compaction
+
+For recognized tools, the event list shows the command without its default shell wrapper, changed filenames, an image name, a search query, a repository path, or an agent task. Icons distinguish reads, edits, searches, commands, images, subagents, and waits.
+
+The `+ / −` counts show lines added and removed in a patch. They appear only when the log has data for every file. Call status appears separately. Unrecognized formats keep their original preview. Search also checks the original preview text. Open the inspector for arguments and results.
+
+**Context compaction** marks the boundary between history windows. The window number comes from `window_number`. The arrow compares input tokens for the nearest recorded requests before and after compaction. The percentage shows the change relative to the first request. The requests can belong to different turns and include different inputs, so this figure cannot tell you exactly how many tokens compaction saved.
+
+The comparison uses `usage` and `last_token_usage`. It excludes cumulative totals, repeated snapshots with the same total, and empty resets. A dash indicates missing data.
+
+**Preview** and **Summary** show exact counts, cache hit rate, and the number of items in `replacement_history` when available. **Preview** renders the summary as Markdown and skips the standard introduction when recognized. Click **`</>`** to see the full text, including the introduction. The **Compaction complete** confirmation remains a separate event with its own source.
+
+### Preview messages and attachments
+
+For **image_view** and **view_image** calls, **Preview** automatically loads the current local file from the path in the log. Click the thumbnail to enlarge it. The same format, size, and location limits apply as for `local_image`.
+
+For messages, reasoning summaries, and compaction summaries, **Preview** renders Markdown using the bundled [react-markdown](https://github.com/remarkjs/react-markdown), [remark-gfm](https://github.com/remarkjs/remark-gfm), and [rehype-highlight](https://github.com/rehypejs/rehype-highlight) libraries. The panel never executes embedded code or HTML. HTTP(S) links open through the host app when clicked. Markdown images appear as captions. Click **`</>`** to switch between formatted and source text. The copy button copies your selection. With no selection, it copies the entire preview, including metadata blocks.
+
+When a message uses the Codex Desktop `Files mentioned by the user` template, the list shows the prompt and a paperclip with the file count. If a message contains only verified images, the list shows their filenames. The parser checks the structure, names, paths, and associated blocks. It preserves the original text for unfamiliar formats. **Summary** shows the prompt and attachments. **Raw** and **Source** expose the underlying records and their locations.
+
+Codex Desktop can log a message with attachments in two formats. The explorer combines them into one row and shows the embedded image when both records belong to the same turn and have identical text, including file descriptions and any `Referenced chats with Codex` section. Only image resize notices may appear between them. These notices remain separate context events. **Source** lists both message records.
+
+The panel loads embedded PNG, JPEG, WebP, and GIF images from `input_image` in chunks when you open **Preview**. Click a thumbnail to enlarge it and press **Esc** to close it.
+
+If the log contains only `local_image`, click **Show file from disk** to load the current file. It must be inside your home directory, no larger than 12 MiB, and have no symbolic or hard links. The file may have changed or disappeared since the session. The app-only tool `explorer_preview_image` accepts a snapshot ID, event ID, and attachment index. The plugin never opens paths found in Markdown or plain text.
+
+### Get help in context
+
+Hold **Option** or **Alt** and click an event, number, JSON field, timeline track, tab heading, or toggle to see its explanation. This gesture suppresses the control’s usual action. For a focused control, try **?**, **Alt + Enter**, or **F1** if the host forwards the shortcut. The book icon opens general help.
+
+![Contextual help in a narrow panel with synthetic data](docs/explain.png)
+
+Explanations come from a [local reference](src/ui/help.tsx). Unknown fields get a general explanation and a link to the protocol. The plugin explains what the record means without analyzing or sending conversation text. Clicking a documentation link passes a fixed public URL to the host. The URL never includes IDs, conversation text, search queries, or field values. If your client can’t open the link, copy the URL.
+
+## How to read the numbers
+
+In the **Tokens** row, the blue background groups input tokens (↓) with the cache read ratio. Output tokens (↑) appear separately. Click the row to see uncached input, cached input, and the cache hit percentage. On narrow panels, this breakdown replaces the totals. Click again to return to the summary. The panel remembers your choice across conversations. Cache writes appear in the details when the log records them.
+
+The header, turns, and usage rows abbreviate thousands, millions, and billions as K, M, and B. Hover over a value or open the details for the exact count.
+
+- **Input** includes cached tokens. The expanded header’s incoming token count and the inspector’s uncached count both equal total input minus cache reads.
+- **Output** includes reasoning tokens.
+- **Cache hit** is the percentage of all input tokens read from cache.
+- **Cache×** is the ratio of cached input to uncached input.
+
+The plugin calculates both cache metrics before rounding. A dash indicates missing data or a zero denominator.
+
+| Metric | Source and limitations |
+| --- | --- |
+| Duration | Uses the recorded duration when available, otherwise the difference between two confirmed timestamps. A dash indicates no measurement. Parallel operations can overlap. |
+| Time to first token | Uses only `time_to_first_token_ms` from a completed turn. The timeline leaves gaps where model timing is unknown. |
+| Session tokens | Uses the latest available `thread_token_usage` or `total_token_usage`. Input already includes cached tokens and output includes reasoning. |
+| Turn tokens | Uses `turn_token_usage` or the difference between available cumulative snapshots, marked Δ. Missing events can cause the difference to include extra operations. If the counter drops, the plugin skips the calculation for that turn. |
+| Request tokens | Uses `usage` or `last_token_usage`. The plugin does not assign request tokens to individual tools. |
+| Status | Uses an explicit status, exit code, or error signal. A response with no indication of success is labeled **Response received**. An unmatched call without a status remains undetermined. |
+
+## Architecture
+
+1. **Launch.** The [manifest](plugin/.codex-plugin/plugin.json) and [MCP configuration](plugin/.mcp.json) start a local Node.js process over stdio. The [server](src/server/main.ts) registers `open_session_explorer` with no arguments, `ui.visibility = ["app"]`, and `openai/ui.entrypoints = [{type: "thread"}]`. It serves the UI at `ui://codex-session-explorer/viewer.html` with MIME type `text/html;profile=mcp-app`.
+2. **Find the session.** The plugin reads `_meta.thread_id` or `_meta.threadId` from the current call. If they conflict, it asks you to choose the session. The [file reader](src/server/files.ts) verifies the full ID in the `session_meta` header and reads `rollout-*.jsonl` and `.jsonl.zst` files from `sessions/` and `archived_sessions/` under `CODEX_HOME` (default `~/.codex`). For segmented histories, it uses `history_base`, the record number, and the byte boundary in the decompressed stream. If an earlier segment is missing, the panel marks the visible history as incomplete.
+3. **Build the event list.** The [event parser](src/server/project.ts) combines `event_msg`, `response_item`, `turn_context`, `token_usage_record`, and `item_started` / `item_completed` records. It pairs calls with results by ID and identifies turns from explicit boundaries, IDs, and available messages. Summaries and details are separate. Each snapshot has a random key valid only within its MCP process.
+4. **Display the data.** The [interface](src/ui/main.tsx) uses React, TanStack Virtual, and an [SVG timeline](src/ui/Timeline.tsx). The [MCP Apps adapter](src/ui/bridge.ts) handles the handshake, results, and theme changes. The viewer tools are app-only. They return data to the component in `_meta.explorer`, leave `content` empty, and omit `structuredContent`. The server assembles a single HTML document from the JavaScript and CSS in the [installed build](scripts/build.mjs).
+
+## Privacy and limits
+
+**Session logs may contain commands, personal data, file paths, and secrets.** Even a short preview or a clipboard copy can expose them. **Raw** shows a formatted, length-limited view that omits base instructions, encrypted fragments, and hidden reasoning. Other sensitive information may still be visible. Attachments transfer only when the panel requests them for a specific event.
+
+### Local storage and access
+
+- The plugin reads logs without modifying them. It uses no HTTP requests, ChatGPT API calls, databases, telemetry, or remote resources. Help works offline. The component’s content security policy blocks network requests. The plugin never runs commands from the log.
+- `explorer_save_layout` saves inspector width, height, and the token breakdown preference to `$CODEX_HOME/session-explorer-layout.json` (default `~/.codex/session-explorer-layout.json`).
+- When you open a session, the plugin lists filenames and checks file attributes. It reads contents only for the selected ID and referenced segments. If several files match, it prefers the most recently modified one. It excludes linked files and paths outside the allowed roots. It never scans the contents of all conversations in the background.
+- Cloud-only conversations, temporary sessions without local logs, and missing segments are unavailable. A conversation visible in Codex may have no local file. Support for current-thread metadata depends on the client.
+
+### History and display limits
+
+| Resource | Limit |
+| --- | --- |
+| History | 96 MiB, 100,000 lines, and 64 segments |
+| Single log line | 16 MiB |
+| Directory entries examined | 100,000 |
+| Snapshots retained per MCP process | 3 |
+| Detail field | 24,000 characters |
+| Raw view | 32,000 characters |
+
+On open or refresh, the server returns all event summaries in one response. It loads details and images on demand. Refresh the panel if the server has evicted your snapshot. Truncated text ends with an ellipsis.
+
+Search and the timeline cover the entire loaded history, subject to the type filter. For conversations with more than 320 events, the list opens at the end. Use **↻** to see new activity in a running session.
+
+Log formats change over time. Older logs may lack turn boundaries or links between events. A tool schema is available only if the log includes its definition. Child agent sessions do not contribute to the parent’s statistics. You can inspect unfamiliar events in **Raw**.
+
+## Testing
 
 ```sh
 npm run build
@@ -139,16 +199,16 @@ npm run test:ui
 npm run test:codex
 ```
 
-- `npm test` запускает Vitest на [синтетических записях](tests/fixture.ts). Проверяются чтение, Zstandard, архив, ссылки, границы сегментов, перепутанные результаты, нули и пропуски, приватность и токены.
-- `npm run test:ui` поднимает собранный MCP-процесс со временным `CODEX_HOME`. Имитация хоста в изолированном iframe проверяет загрузку длинной истории целиком, инициализацию, выбор события, сворачивание, поиск, выбор диапазона, подсказки, тему, ручной ID, обновление данных и две смены сборки без перезапуска. Все обращения страницы в сеть блокируются. Нужен уже установленный Chromium или Chrome, при необходимости укажите путь в `CHROMIUM_PATH`. Снимки сохраняются в `test-output/`. Режим `MCP_ONLY=1 npm run test:ui` проверяет транспорт без браузера.
-- `npm run test:codex` создаёт одноразовые `HOME` и `CODEX_HOME`, загружает локальный пакет в тестовый профиль Codex CLI и проверяет обнаружение `thread` через `mcpServerStatus/list`. После проверки профиль удаляется. Тест не открывает пользовательские диалоги.
-- `npm run check` объединяет сборку, Vitest и браузерный сценарий. `npm start` запускает только stdio-процесс для подключения MCP-клиента. Он ждёт протокольных сообщений на stdin.
+- `npm test` runs Vitest against [synthetic records](tests/fixture.ts). It covers log reading, Zstandard, archived sessions, file links, segment boundaries, out-of-order results, zero and missing values, privacy, and token accounting.
+- `npm run test:ui` starts the built MCP process with a temporary `CODEX_HOME`. A simulated host in an isolated iframe checks that long histories load in full. It also tests initialization, event selection, folding, search, range selection, help, themes, manual ID entry, data refresh, and two build updates without a restart. The test blocks all page network requests. It requires an installed Chromium or Chrome. Set `CHROMIUM_PATH` if needed. Screenshots go to `test-output/`. Run `MCP_ONLY=1 npm run test:ui` to test the transport without a browser.
+- `npm run test:codex` creates temporary `HOME` and `CODEX_HOME` directories, installs the local package in an isolated Codex CLI profile, and checks that `mcpServerStatus/list` discovers the `thread` entry point. It removes the profile afterward without opening your conversations.
+- `npm run check` runs the build, Vitest, and browser tests. `npm start` starts only the stdio server for an MCP client and waits for protocol messages on stdin.
 
-Проверка в имитации хоста и регистрация в CLI не подтверждают фактический клик в Desktop. После подключения проверьте появление пункта в правой панели, совпадение полного ID в «Сессии» с текущим диалогом и работу Option + клик. При перехвате комбинации используйте клавиатурный вариант.
+The host simulation and CLI checks can’t verify the menu interaction in Codex Desktop. After installation, check that the plugin appears in the right sidebar, that the full ID under **Session** matches the current conversation, and that **Option-click** opens help. If the host intercepts the shortcut, try a keyboard alternative.
 
-## Источники
+## References
 
-- [OpenAI MCP Extensions](https://developers.openai.com/plugins/build/extensions) и [локальные плагины](https://developers.openai.com/plugins/deploy/desktop-only)
-- [Формат хранения Codex](https://github.com/openai/codex/blob/main/codex-rs/history/src/rollout_payload.rs) и [протокол](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs)
-- [Codex Trajectory — Native Viewer](https://github.com/icesixgod/codex-trajectory/blob/main/docs/native-viewer.md) и [Interface](https://github.com/icesixgod/codex-trajectory/blob/main/docs/interface.md)
-- [DeepSeek Harness Trajectory](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/client/ui-trajectory) и [атрибуция MIT](plugin/ATTRIBUTION.md)
+- [OpenAI MCP Extensions](https://developers.openai.com/plugins/build/extensions) and [local plugins](https://developers.openai.com/plugins/deploy/desktop-only)
+- [Codex storage format](https://github.com/openai/codex/blob/main/codex-rs/history/src/rollout_payload.rs) and [protocol](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs)
+- [Codex Trajectory — Native Viewer](https://github.com/icesixgod/codex-trajectory/blob/main/docs/native-viewer.md) and [Interface](https://github.com/icesixgod/codex-trajectory/blob/main/docs/interface.md)
+- [DeepSeek Harness Trajectory](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/client/ui-trajectory) and [MIT attribution](plugin/ATTRIBUTION.md)
