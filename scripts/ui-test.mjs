@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fixture, id, other, sample, event, line } from '../tests/fixture.ts'
-import { DETAIL, IMAGE, OPEN, READ, PAGE, UI, SAVE_LAYOUT } from '../src/model.ts'
+import { DETAIL, IMAGE, OPEN, READ, UI, SAVE_LAYOUT } from '../src/model.ts'
 
 const png =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
@@ -26,6 +26,16 @@ demo.splice(
       { type: 'input_text', text: '</image>' },
     ],
   }),
+  line(495, 'response_item', {
+    type: 'message',
+    role: 'developer',
+    content: [
+      {
+        type: 'input_text',
+        text: '<image_resize_notice>\nImage 1 of 1 in the preceding user message was resized from 2x2 to 1x1 pixels.\n</image_resize_notice>',
+      },
+    ],
+  }),
 )
 const answer = demo.find((row) => row.payload.item?.id === 'm4').payload.item
 answer.content +=
@@ -37,9 +47,10 @@ await cp(resolve('build/plugins/codex-session-explorer'), root, { recursive: tru
 const descriptor = JSON.parse(await readFile(join(root, '.mcp.json'), 'utf8')).mcpServers[
   'codex-session-explorer'
 ]
+const extraEvents = 5600
 const history = await fixture([
   ...sample,
-  ...Array.from({ length: 670 }, (_, i) => event(16000 + i, 'other_event', { text: String(i) })),
+  ...Array.from({ length: extraEvents }, (_, i) => event(16000 + i, 'other_event', { text: String(i) })),
 ])
 const client = new Client({ name: 'synthetic-test', version: '1.0' })
 const rpc = (name, args = {}, meta = {}) => client.callTool({ name, arguments: args, _meta: meta })
@@ -55,7 +66,7 @@ try {
     }),
   )
   const { tools } = await client.listTools()
-  assert.equal(tools.length, 7)
+  assert.equal(tools.length, 6)
   assert.ok(
     tools.every(
       (t) =>
@@ -81,6 +92,7 @@ try {
   const { handle, data } = initial._meta.explorer
   const userKey = data.events.find((e) => e.kind === 'user').key
   const imageDetail = await rpc(DETAIL, { key: userKey, handle })
+  assert.equal(imageDetail._meta.explorer.detail.source.length, 2)
   assert.ok(!JSON.stringify(imageDetail).includes(png))
   assert.equal(imageDetail._meta.explorer.detail.parts[1].source, 'embedded')
   assert.equal(
@@ -92,6 +104,7 @@ try {
   const key = data.events.find((e) => e.call === 'test-run').key
   assert.equal((await rpc(DETAIL, { key, handle }))._meta.explorer.state, 'detail')
   assert.equal((await rpc(DETAIL, { key, handle: 'expired' }))._meta.explorer.state, 'unavailable')
+  let longResult
   const long = new Client({ name: 'long-test', version: '1.0' })
   try {
     await long.connect(
@@ -101,17 +114,23 @@ try {
         env: { CODEX_HOME: history.home, PATH: process.env.PATH },
       }),
     )
-    const summary = (await long.callTool({ name: READ, arguments: { id } }))._meta.explorer
-    assert.equal(summary.data.events.length, 320)
-    const previous = (
-      await long.callTool({ name: PAGE, arguments: { handle: summary.handle, before: summary.before } })
-    )._meta.explorer
-    assert.equal(previous.events.at(-1).preview, '349')
+    longResult = await long.callTool({ name: OPEN, arguments: {}, _meta: { thread_id: id } })
+    const summary = longResult._meta.explorer
+    const checkHistory = (events) => {
+      assert.ok(events.some((e) => e.call === 'test-run'))
+      assert.deepEqual(
+        events.slice(-extraEvents).map((e) => e.preview),
+        Array.from({ length: extraEvents }, (_, i) => String(i)),
+      )
+    }
+    checkHistory(summary.data.events)
+    const refresh = await long.callTool({ name: READ, arguments: { id, previous: summary.handle } })
+    checkHistory(refresh._meta.explorer.data.events)
   } finally {
     await long.close()
   }
   console.log(
-    'MCP: packaged stdio launcher, thread binding, resource, app-only privacy, paging and event details OK',
+    'MCP: packaged stdio launcher, thread binding, resource, app-only privacy, full history and event details OK',
   )
   if (!process.env.MCP_ONLY) {
     const locations = [
@@ -398,7 +417,8 @@ try {
     assert.equal(await search.inputValue(), 'status:error')
     await search.fill('')
     await element('[aria-label=Обновить]').click()
-    await element('[aria-label=Обновить]:enabled').waitFor()
+    await element('[aria-label=Обновить]:enabled .refreshDone').waitFor()
+    await element('[aria-label=Обновить] .lucide-refresh-cw').waitFor()
     assert.equal(await element('.event').count(), 2)
     await types.click()
     await menu.getByText('Выбрать всё').click()
@@ -546,6 +566,7 @@ try {
     await element('.tabs').getByText('Preview').click()
     const thumbnail = element('.thumbnail img')
     await thumbnail.waitFor()
+    assert.equal(await element('aside').getByText('Показать файл с диска').count(), 0)
     assert.equal(
       await thumbnail.evaluate(async (img) => {
         await img.decode()
@@ -662,17 +683,21 @@ try {
     )
     await grip.dblclick()
     await checkLayout(365, 270)
-    const paged = await rpc(OPEN, {}, { thread_id: id })
-    const pageData = paged._meta.explorer
-    pageData.before = pageData.data.events.findIndex((e) => e.turn === 2)
-    pageData.data.events = pageData.data.events.slice(pageData.before)
-    await boot(paged)
+    await boot(longResult)
+    const longEvents = longResult._meta.explorer.data.events
+    const last = longEvents.at(-1)
+    const earlyTool = longEvents.find((e) => e.call === 'test-run')
+    await element(`[data-key="${last.key}"]`).waitFor()
+    assert.equal(await frame.getByText(/Загрузить ещё/).count(), 0)
+    await search.fill('tool:exec_command status:error')
+    await element(`[data-key="${earlyTool.key}"]`).waitFor()
+    await search.fill('')
+    await element('.list').evaluate((el) => (el.scrollTop = 0))
+    await element(`[data-key="${longEvents[0].key}"]`).waitFor()
     await types.click()
     await menu.getByText('Снять всё').click()
     await checkbox('Токены').check()
     await page.keyboard.press('Escape')
-    assert.equal(await element('.event').count(), 1)
-    await element('.earlier').click()
     await element('.event.usage').nth(1).waitFor()
     assert.equal(await element('.event').count(), 2)
     assert.equal(await element('.plot [data-record]').count(), 2)

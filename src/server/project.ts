@@ -1,5 +1,6 @@
+import { clip } from './clip'
 import { imageViewParts, messageParts } from './images'
-import { presentUserMessage } from './userMessage'
+import { isImageResizeNotice, presentUserMessage } from './userMessage'
 import { toolPreview } from './toolPreview'
 import {
   guardian,
@@ -112,8 +113,7 @@ function render(v: unknown) {
     return '[Слишком глубокая структура]'
   }
 }
-const clip = (s: string, len = 170) => (s.length > len ? s.slice(0, len) + '…' : s)
-const brief = (v: unknown) => clip(render(v).slice(0, 600).replace(/\s+/g, ' ').trim())
+const brief = (v: unknown) => clip(clip(render(v), 600, '').replace(/\s+/g, ' ').trim())
 function pick(p: JsonMap, ...keys: string[]) {
   const vals = Object.fromEntries(keys.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]))
   if (Object.keys(vals).length) return vals
@@ -238,7 +238,7 @@ export function project(history: History): Snapshot {
     if (item && ['item_started', 'item_completed'].includes(r.payload.type) && item.id)
       canonical.add(String(item.id))
   }
-  let lastMention: { index: number; raw: string; entry: Entry; origin: string } | undefined
+  let lastMention: { nextIndex: number; raw: string; entry: Entry; origin: string } | undefined
   const seenMessages = new Map<string, { entry: Entry; origin: string }>()
   const answered = new Set<number>()
   const beforeUsage = new Map<number, Usage>()
@@ -249,6 +249,8 @@ export function project(history: History): Snapshot {
   for (const [index, source] of records.entries()) {
     const r = source.raw,
       p = r.payload
+    // Desktop can insert resize metadata between the embedded and local copies of one message.
+    if (lastMention?.nextIndex === index && isImageResizeNotice(r)) lastMention.nextIndex++
     const origin = r.type,
       evt = typeName(p.type)
     const wrapped =
@@ -591,7 +593,7 @@ export function project(history: History): Snapshot {
     const pair =
       mention &&
       lastMention &&
-      lastMention.index === index - 1 &&
+      lastMention.nextIndex === index &&
       turn &&
       lastMention.entry.turn === turn.number &&
       lastMention.origin !== origin &&
@@ -641,7 +643,7 @@ export function project(history: History): Snapshot {
       e.preview = brief(mention.request || mention.names.join(', '))
       e.mentions = mention.names
       details.get(e.key)!.request = mention.request
-      lastMention = pair ? undefined : { index, raw: mention.raw, entry: e, origin }
+      lastMention = pair ? undefined : { nextIndex: index + 1, raw: mention.raw, entry: e, origin }
     }
     if ((wrapped || containsImage) && id) items.set(id, e)
     if (!mention && value && ['user', 'assistant'].includes(kind))

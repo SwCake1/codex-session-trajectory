@@ -9,6 +9,7 @@ import {
   ArrowUp,
   ArrowDown,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -29,7 +30,6 @@ import {
   XCircle,
 } from 'lucide-react'
 import {
-  PAGE,
   READ,
   SAVE_LAYOUT,
   defaultLayout,
@@ -240,9 +240,15 @@ type Row = {
 }
 function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
   const [snapshot, set] = useState(initial)
-  const { data, handle, before, count } = snapshot
+  const { data, handle } = snapshot
   const [busy, wait] = useState(false),
     [error, notify] = useState('')
+  const [refreshed, setRefreshed] = useState(false)
+  useEffect(() => {
+    if (!refreshed) return
+    const timer = window.setTimeout(() => setRefreshed(false), 1200)
+    return () => window.clearTimeout(timer)
+  }, [refreshed])
   const [layout, setLayout] = useState<Layout>(initial.layout ?? defaultLayout)
   function resize(patch: Partial<Layout>) {
     setLayout((old) => ({ ...old, ...patch }))
@@ -365,7 +371,9 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     go(undefined)
   }, [rows, jump])
   useEffect(() => {
-    if (before > 0 && rows.length && !restore) virtual.scrollToIndex(rows.length - 1, { align: 'end' })
+    // Keep long sessions positioned at the latest event on first open.
+    if (data.events.length > 320 && rows.length && !restore)
+      virtual.scrollToIndex(rows.length - 1, { align: 'end' })
   }, [])
   useEffect(() => {
     const pos = scrollBefore.current
@@ -401,24 +409,22 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  const update = async (earlier = false) => {
+  const update = async () => {
     if (busy) return
     wait(true)
+    setRefreshed(false)
     notify('')
     try {
-      const r = earlier
-        ? await call(PAGE, { handle, before })
-        : await call(READ, { id: data.id, previous: handle })
+      const r = await call(READ, { id: data.id, previous: handle })
       const top = virtual.getVirtualItemForOffset(scroller.current?.scrollTop ?? 0)
       if (top)
         scrollBefore.current = {
           key: rows[top.index].key,
           offset: (scroller.current?.scrollTop ?? 0) - top.start,
         }
-      if (r.state === 'page')
-        set({ ...snapshot, before: r.before, data: { ...data, events: [...r.events, ...data.events] } })
       if (r.state === 'session') {
         set(r)
+        setRefreshed(true)
         const current = r.data.events.find((e) => e.key === selected)
         if (
           selected !== 'session' &&
@@ -477,7 +483,11 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           disabled={busy}
           onClick={() => update()}
         >
-          <RefreshCw size={15} className={busy ? 'spin' : ''} />
+          {refreshed ? (
+            <Check size={15} strokeWidth={2.5} className="refreshDone" />
+          ) : (
+            <RefreshCw size={15} className={busy ? 'spin' : ''} />
+          )}
         </button>
         <button
           className="guide"
@@ -510,7 +520,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           Ходы <b>{data.turns.length}</b>
         </span>
         <span data-help="calls">
-          {before || hidden.size ? 'Вызовы на экране' : 'Вызовы'} <b>{tools.length}</b>
+          {hidden.size ? 'Вызовы на экране' : 'Вызовы'} <b>{tools.length}</b>
         </span>
         {data.tokens ? (
           <TokenStats
@@ -574,15 +584,9 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
         </div>
       </div>
       <Timeline spans={visibleSpans} range={range} filter={filter} select={focus} selected={selected} />
-      {!!before && (
-        <button className="earlier" disabled={busy} onClick={() => update(true)}>
-          <ArrowUp size={13} />
-          Загрузить ещё · доступны {count - before} из {count} событий
-        </button>
-      )}
       {filtering && (
         <button
-          className="earlier"
+          className="resetFilters"
           onClick={() => {
             search('')
             filter(undefined)
@@ -650,7 +654,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
                   <button onClick={() => changeTypes(new Map())}>Показать все типы</button>
                 </div>
               ) : filtering ? (
-                'В загруженных событиях совпадений нет'
+                'Совпадений нет'
               ) : (
                 'Нет событий для отображения'
               )}

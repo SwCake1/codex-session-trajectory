@@ -3,6 +3,7 @@ import { open, realpath, lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clip } from './clip'
 import type { JsonMap, PreviewPart } from '../model'
 import type { presentUserMessage } from './userMessage'
 
@@ -20,7 +21,7 @@ export function messageParts(item: JsonMap, mention: Mention) {
   let remaining = 24000
   function text(s: string) {
     if (!s || remaining <= 0) return
-    parts.push({ type: 'text', text: s.length > remaining ? s.slice(0, remaining) + '…' : s })
+    parts.push({ type: 'text', text: clip(s, remaining) })
     remaining -= s.length
   }
   if (mention) text(mention.request)
@@ -46,7 +47,7 @@ export function messageParts(item: JsonMap, mention: Mention) {
     parts.push({
       type: 'image',
       index,
-      name: name.slice(0, 255),
+      name: clip(name, 255, ''),
       source: url ? 'embedded' : path ? 'local' : 'missing',
     })
   }

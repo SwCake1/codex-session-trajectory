@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BUILD, PAGE, READ, type Reply } from '../model'
+import { BUILD, READ, type Reply } from '../model'
 import { call } from './bridge'
 import type { Range } from './Timeline'
 import type { HiddenTypes } from './TypeFilter'
@@ -51,12 +51,6 @@ async function reload(view: View) {
   const old = view.snapshot
   const next = await call(READ, { id: old.data.id })
   if (next.state !== 'session' || next.data.id !== old.data.id) throw Error('Сессия недоступна')
-  while (next.before > 0 && next.before > old.before) {
-    const page = await call(PAGE, { handle: next.handle, before: next.before })
-    if (page.state !== 'page' || page.before >= next.before) throw Error('Не удалось восстановить историю')
-    next.before = page.before
-    next.data.events.unshift(...page.events)
-  }
   const matches = (s: Session) => s.data.events.find((e) => e.key === view.selected)
   const a = matches(old),
     b = matches(next)

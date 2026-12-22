@@ -7,7 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
-import { BUILD, OPEN, DETAIL, IMAGE, READ, PAGE, UI, SAVE_LAYOUT, defaultLayout, type Reply } from '../model'
+import { BUILD, OPEN, DETAIL, IMAGE, READ, UI, SAVE_LAYOUT, defaultLayout, type Reply } from '../model'
 import { uuid } from './files'
 import type { Snapshot } from './project'
 
@@ -18,7 +18,6 @@ const privateMeta = { 'openai/visibility': 'private', ui: { visibility: ['app'] 
 const reply = (value: Reply) => ({ content: [], _meta: { explorer: value } })
 const unavailable = (message: string) => reply({ state: 'unavailable', message })
 const stale = () => unavailable('Снимок больше недоступен. Обновите панель.')
-const pageSize = 320
 
 // Sandboxed MCP Apps may have no localStorage. Store the panel layout separately from session logs.
 const layoutFile = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'session-explorer-layout.json')
@@ -75,17 +74,13 @@ async function load(id: string, previous?: string) {
   try {
     const snapshot = project(await readHistory(id))
     const handle = randomUUID()
-    const { events, ...head } = snapshot.data
-    const before = Math.max(0, events.length - pageSize)
     if (snapshots.size >= 3) snapshots.delete(snapshots.keys().next().value!)
     snapshots.set(handle, { ...snapshot, engine })
     return reply({
       state: 'session',
       layout: readLayout(),
       handle,
-      before,
-      count: events.length,
-      data: { ...head, events: events.slice(before) },
+      data: snapshot.data,
     })
   } catch (error) {
     return unavailable(
@@ -128,21 +123,6 @@ server.registerTool(
     _meta: privateMeta,
   },
   ({ id, previous }) => load(id, previous),
-)
-server.registerTool(
-  PAGE,
-  {
-    title: 'Read earlier events',
-    inputSchema: { handle: z.string(), before: z.number().int().positive() },
-    annotations,
-    _meta: privateMeta,
-  },
-  async ({ handle, before }) => {
-    const s = snapshots.get(handle)
-    if (!s || before > s.data.events.length) return stale()
-    const index = Math.max(0, before - pageSize)
-    return reply({ state: 'page', before: index, events: s.data.events.slice(index, before) })
-  },
 )
 server.registerTool(
   DETAIL,

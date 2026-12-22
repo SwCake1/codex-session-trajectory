@@ -127,11 +127,9 @@ export type Reply =
   | { state: 'build'; version: string; restart: boolean; chunk?: string; more?: boolean }
   | { state: 'saved' }
   | { state: 'unavailable'; message: string }
-  | { state: 'session'; layout: Layout; handle: string; data: Summary; before: number; count: number }
+  | { state: 'session'; layout: Layout; handle: string; data: Summary }
   | { state: 'detail'; detail: Detail }
-  | { state: 'page'; events: Entry[]; before: number }
 export const OPEN = 'open_session_explorer'
 export const READ = 'explorer_read_session'
 export const DETAIL = 'explorer_inspect_event'
-export const PAGE = 'explorer_previous_events'
 export const UI = 'ui://codex-session-explorer/viewer.html'
