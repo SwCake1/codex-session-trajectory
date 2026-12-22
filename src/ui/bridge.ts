@@ -9,7 +9,7 @@ declare global {
   }
 }
 const app = (window.explorerApp ??= new App(
-  { name: 'Codex Session Explorer', version: '0.1.0' },
+  { name: 'Codex Session Trajectory', version: '0.1.0' },
   {},
   { autoResize: false },
 ))

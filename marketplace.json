@@ -1,6 +1,6 @@
 {
   "name": "session-explorer-local",
-  "interface": { "displayName": "Session Explorer · Local" },
+  "interface": { "displayName": "Session Trajectory · Local" },
   "plugins": [{
     "name": "codex-session-explorer",
     "source": {"source": "local", "path": "./plugins/codex-session-explorer"},

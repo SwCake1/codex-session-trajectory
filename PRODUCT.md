@@ -1,4 +1,4 @@
-# Codex Session Explorer
+# Codex Session Trajectory
 
 <!-- impeccable:product-schema 1 -->
 

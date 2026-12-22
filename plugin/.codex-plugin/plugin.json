@@ -4,7 +4,7 @@
   "description": "Inspect local Codex turns, model activity and tool calls from the conversation panel.",
   "mcpServers": "./.mcp.json",
   "interface": {
-    "displayName": "Codex Session Explorer",
+    "displayName": "Codex Session Trajectory",
     "shortDescription": "Explore local sessions and explain fields with Option or Alt + click.",
     "category": "Developer Tools",
     "capabilities": ["Interactive", "Read"],

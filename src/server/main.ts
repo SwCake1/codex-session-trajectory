@@ -39,7 +39,7 @@ function readLayout() {
 server.registerTool(
   SAVE_LAYOUT,
   {
-    title: 'Save Session Explorer layout',
+    title: 'Save Session Trajectory layout',
     annotations: { ...annotations, readOnlyHint: false },
     inputSchema: dimensions.partial(),
     _meta: privateMeta,
@@ -93,7 +93,7 @@ async function load(id: string, previous?: string) {
 server.registerTool(
   OPEN,
   {
-    title: 'Codex Session Explorer',
+    title: 'Codex Session Trajectory',
     description: 'View the current local session in the conversation panel.',
     inputSchema: z.strictObject({}),
     annotations,
@@ -165,7 +165,7 @@ server.registerTool(
 server.registerTool(
   BUILD,
   {
-    title: 'Check installed Session Explorer build',
+    title: 'Check installed Session Trajectory build',
     annotations,
     _meta: privateMeta,
     inputSchema: z.strictObject({
@@ -189,7 +189,7 @@ server.registerTool(
     return reply({ ...info, chunk, more: offset + chunk.length < text.length })
   },
 )
-registerAppResource(server, 'Session Explorer', UI, {}, async () => ({
+registerAppResource(server, 'Session Trajectory', UI, {}, async () => ({
   contents: [
     {
       uri: UI,

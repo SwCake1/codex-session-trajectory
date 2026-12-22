@@ -1,4 +1,4 @@
-# Codex Session Explorer
+# Codex Session Trajectory
 
 Follow a prompt through model responses, tool calls, and results in the right sidebar of Codex Desktop. Select an event to inspect its details, or **⌥ Option-click** on macOS or **Alt-click** on other platforms to see what a field means.
 
@@ -12,7 +12,14 @@ You’ll need Codex Desktop with [Thread Entrypoint](https://github.com/openai/m
 
 ### Build from source
 
-Run these commands from the repository root. If you already have a complete `build` directory, skip to [installation](#install-the-plugin).
+If you already have a complete `build` directory, skip to [installation](#install-the-plugin). Otherwise, clone the repository or use your existing checkout.
+
+```sh
+git clone https://github.com/SwCake1/codex-session-trajectory.git
+cd codex-session-trajectory
+```
+
+From the repository root, install dependencies and build the plugin.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -23,6 +30,8 @@ The build creates a local marketplace in `build`, including the hidden file `.ag
 
 ### Install the plugin
 
+Codex Session Trajectory was previously called Codex Session Explorer. It keeps the original plugin and marketplace IDs so existing installations can receive updates.
+
 **These commands add the marketplace and enable the plugin in your active Codex profile.** Keep the `build` directory accessible at the path you register.
 
 ```sh
@@ -30,7 +39,7 @@ codex plugin marketplace add "$PWD/build"
 codex plugin add codex-session-explorer@session-explorer-local
 ```
 
-Quit Codex Desktop completely and reopen it. Open a conversation, then choose **+ → More tools… → Plugins and MCPs → Codex Session Explorer** in the right sidebar. Menu labels vary by client version. The plugin registers a single entry point inside a conversation. Opening it requires no prompt or model call.
+Quit Codex Desktop completely and reopen it. Open a conversation, then choose **+ → More tools… → Plugins and MCPs → Codex Session Trajectory** in the right sidebar. Menu labels vary by client version. The plugin registers a single entry point inside a conversation. Opening it requires no prompt or model call.
 
 If Codex omits the thread ID or the plugin can’t find the log, enter the full UUID of a local conversation. You can copy it from the conversation link. The plugin accepts neither file paths nor partial IDs and never falls back to the most recently active session.
 
