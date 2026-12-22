@@ -8,13 +8,13 @@ const lane = (e: Entry) =>
 export function projectTime(events: Entry[], timed: boolean) {
   const spans = events.flatMap((e, i) => {
     const start =
-      e.kind === 'turn'
+      e.kind === 'turn' || e.record
         ? e.at
         : (e.start ?? (e.end != null && e.duration != null ? e.end - e.duration : e.at))
     if (timed && start == null) return []
     // Turn duration is a container, not another operation on the input lane.
     const a = timed ? start! : i
-    const b = timed ? a + (e.kind === 'turn' ? 0 : (e.duration ?? 0)) : a + 1
+    const b = timed ? a + (e.kind === 'turn' || e.record ? 0 : (e.duration ?? 0)) : a + 1
     return [{ e, a, b, lane: lane(e) }]
   })
   const min = spans.reduce((n, s) => Math.min(n, s.a), Infinity)
@@ -184,7 +184,9 @@ export function Timeline({ spans, range, selected, select, filter }: Props) {
                     }}
                   >
                     <title>
-                      {e.label + ' · ' + time(e.at) + (e.duration != null ? ' · ' + ms(e.duration) : '')}
+                      {e.record
+                        ? '#' + e.record.line + ' · ' + e.record.type + ' · ' + time(e.at)
+                        : e.label + ' · ' + time(e.at) + (e.duration != null ? ' · ' + ms(e.duration) : '')}
                     </title>
                   </rect>
                 </g>

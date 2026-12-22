@@ -118,6 +118,23 @@ function pick(p: JsonMap, ...keys: string[]) {
   const vals = Object.fromEntries(keys.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]))
   if (Object.keys(vals).length) return vals
 }
+function recordType(r: JsonMap) {
+  return clip([r.type, r.payload.type, r.payload.item?.type].filter(Boolean).join(' / '), 240)
+}
+
+// Apply the same redaction even to response items superseded by canonical events.
+function safeSource(source: Source): Source {
+  const { raw } = source
+  const p = raw.payload
+  const wrapped =
+    raw.type === 'event_msg' && ['item_started', 'item_completed'].includes(typeName(p.type)) && p.item
+  const item = wrapped ? p.item : p
+  const type = typeName(['event_msg', 'response_item'].includes(raw.type) ? item.type : raw.type)
+  if (type === 'agent_reasoning_raw_content') return { ...source, raw: { ...raw, payload: { type } } }
+  if (type !== 'reasoning') return source
+  const safe = { ...item, content: undefined, raw_content: undefined, encrypted_content: undefined }
+  return { ...source, raw: { ...raw, payload: wrapped ? { ...p, item: safe } : safe } }
+}
 export function describe(d: Data): Detail {
   const format = (v: unknown) => (v === undefined ? undefined : clip(render(v), 24000))
   let remaining = 48000
@@ -131,12 +148,7 @@ export function describe(d: Data): Detail {
     parts: d.message?.parts,
     source: d.sources.map(
       ({ raw: r, file, line }) =>
-        file +
-        ' · ' +
-        line +
-        (r.ordinal != null ? ' · ordinal ' + r.ordinal : '') +
-        ' · ' +
-        [r.type, r.payload.type, r.payload.item?.type].filter(Boolean).join(' / '),
+        file + ' · ' + line + (r.ordinal != null ? ' · ordinal ' + r.ordinal : '') + ' · ' + recordType(r),
     ),
     raw: clip(d.sources.map((s) => render(s.raw)).join('\n\n'), 32000),
     preview: format(d.preview),
@@ -232,11 +244,18 @@ export function project(history: History): Snapshot {
   }
   // One call may be recorded as response_item, exec_command_* and item_completed.
   // Prefer durable item data while retaining all source references.
-  const canonical = new Set<string>()
-  for (const { raw: r } of records) {
+  const canonical = new Map<string, number>()
+  const owners: Entry[] = []
+  const aliases = new Map<number, number>()
+  for (const [index, { raw: r }] of records.entries()) {
     const item = r.payload?.item
-    if (item && ['item_started', 'item_completed'].includes(r.payload.type) && item.id)
-      canonical.add(String(item.id))
+    if (
+      r.type === 'event_msg' &&
+      item &&
+      ['item_started', 'item_completed'].includes(r.payload.type) &&
+      item.id
+    )
+      canonical.set(String(item.id), index)
   }
   let lastMention: { nextIndex: number; raw: string; entry: Entry; origin: string } | undefined
   const seenMessages = new Map<string, { entry: Entry; origin: string }>()
@@ -280,8 +299,10 @@ export function project(history: History): Snapshot {
       !tools.has(type) &&
       type !== 'additional_tools' &&
       !containsImage
-    )
+    ) {
+      aliases.set(index, canonical.get(id)!)
       continue
+    }
     let turn = turnId ? byId.get(turnId) : active
     if (type === 'session_meta') turn = undefined
     else if (isStart || (turnId && !turn) || (!turn && (isMsg || type === 'turn_context' || isEnd))) {
@@ -311,7 +332,8 @@ export function project(history: History): Snapshot {
         ...extra,
       }
       events.push(e)
-      details.set(key, { sources: [source], preview: preview || undefined })
+      owners[index] = e
+      details.set(key, { sources: [], preview: preview || undefined })
       return e
     }
     if (type === 'session_meta') {
@@ -443,7 +465,7 @@ export function project(history: History): Snapshot {
         prev ?? add('tool', fullName, '', { call: id, parent: str(a.parent_call_id) ?? str(a.parentCallId) })
       const d = details.get(e.key)!
       if (prev) {
-        if (d.sources.length < 12) d.sources.push(source)
+        owners[index] = prev
         if (!outputOnly && (e.label === 'Результат без вызова' || wrapped)) e.label = clip(fullName, 140)
       }
       if (id) calls.set(id, e)
@@ -532,15 +554,7 @@ export function project(history: History): Snapshot {
     }
     if (type === 'reasoning' || type === 'agent_reasoning' || type === 'agent_reasoning_raw_content') {
       const summary = blocks(a.summary_text ?? a.summary ?? (type === 'agent_reasoning' ? a.text : undefined))
-      const e = add('reasoning', 'Резюме рассуждений', summary || 'Резюме недоступно')
-      if (type === 'agent_reasoning_raw_content')
-        details.get(e.key)!.sources = [{ ...source, raw: { ...r, payload: { type } } }]
-      if (type === 'reasoning') {
-        const safe = { ...a, content: undefined, raw_content: undefined, encrypted_content: undefined }
-        details.get(e.key)!.sources = [
-          { ...source, raw: { ...r, payload: wrapped ? { ...p, item: safe } : safe } },
-        ]
-      }
+      add('reasoning', 'Резюме рассуждений', summary || 'Резюме недоступно')
       continue
     }
     if (review) {
@@ -627,8 +641,8 @@ export function project(history: History): Snapshot {
         value,
       )
     if (existing) {
+      owners[index] = e
       const d = details.get(e.key)!
-      if (d.sources.length < 8) d.sources.push(source)
       if (value && !d.message?.pictures.some((p) => p.url)) {
         e.preview = brief(value)
         d.preview = value
@@ -682,6 +696,21 @@ export function project(history: History): Snapshot {
       e.parent = undefined
     }
   }
+  // Keep an ordered index, independent of the per-event inspector's source limits.
+  // Raw JSON stays in the snapshot and is fetched via the existing detail tool.
+  const refs = records.map((source, index) => {
+    const owner = owners[aliases.get(index) ?? index]
+    const safe = safeSource(source)
+    const group = details.get(owner.key)!
+    if (group.sources.length < (owner.kind === 'tool' ? 12 : 8)) group.sources.push(safe)
+    details.set('r' + index, { sources: [safe] })
+    return {
+      eventKey: owner.key,
+      line: source.line,
+      type: recordType(source.raw),
+      at: timestamp(source.raw.timestamp),
+    }
+  })
   const data: Summary = {
     id: m.id ?? m.session_id,
     meta: sessions,
@@ -689,6 +718,7 @@ export function project(history: History): Snapshot {
     first,
     last,
     events,
+    records: refs,
     tokens,
     tokenBasis,
     turns,

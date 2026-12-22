@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BUILD, READ, type Reply } from '../model'
 import { call } from './bridge'
+import { sameSelection } from './records'
 import type { Range } from './Timeline'
 import type { HiddenTypes } from './TypeFilter'
 
@@ -9,6 +10,8 @@ type Build = Extract<Reply, { state: 'build' }>
 export interface View {
   snapshot: Session
   selected?: string
+  merge?: boolean
+  recordTab?: string
   preferredTab: string
   timed: boolean
   q: string
@@ -51,11 +54,7 @@ async function reload(view: View) {
   const old = view.snapshot
   const next = await call(READ, { id: old.data.id })
   if (next.state !== 'session' || next.data.id !== old.data.id) throw Error('Сессия недоступна')
-  const matches = (s: Session) => s.data.events.find((e) => e.key === view.selected)
-  const a = matches(old),
-    b = matches(next)
-  if (view.selected !== 'session' && (!a || !b || a.at !== b.at || a.call !== b.call || a.label !== b.label))
-    view.selected = undefined
+  if (view.selected && !sameSelection(old.data, next.data, view.selected)) view.selected = undefined
   view.snapshot = next
 }
 

@@ -60,17 +60,19 @@ export const labels: Record<Kind, string> = {
   other: 'Событие',
   agent: 'Субагент',
 }
-export function matches(e: Entry, q: string) {
+export function matches(e: Entry, q: string, record = e.record) {
   return q
     .trim()
     .toLocaleLowerCase()
     .split(/\s+/)
     .every((term) => {
       const [field, value] = term.split(':')
+      if (record && /^#\d+$/.test(term)) return String(record.line) === term.slice(1)
       if (value) {
         if (field === 'tool') return e.kind === 'tool' && e.label.toLowerCase().includes(value)
         if (field === 'turn') return String(e.turn) === value
-        if (field === 'type') return e.kind === value
+        if (field === 'type')
+          return e.kind === value || record?.type.toLowerCase().split(' / ').includes(value)
         if (field === 'model') return e.model?.toLowerCase().includes(value)
         if (field === 'status') return value === 'error' ? failed(e) : e.status?.toLowerCase() === value
         if (field === 'duration') {
@@ -82,6 +84,7 @@ export function matches(e: Entry, q: string) {
       }
       return [
         e.label,
+        record?.type,
         e.preview,
         e.searchPreview,
         ...(e.subtypes ?? []),

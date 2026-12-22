@@ -189,7 +189,7 @@ header.top {
 .tokenToggle [data-help='cache_ratio'] b {
   color: var(--blue);
 }
-@media (max-width: 790px) {
+@media (max-width: 940px) {
   .tokenStrip {
     order: 1;
     flex: 0 0 calc(100% + 10px);
@@ -531,6 +531,48 @@ kbd {
 }
 .event time {
   width: 51px;
+}
+.recordCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--sub);
+  font-size: 11px;
+}
+.recordLine {
+  flex: none;
+  min-width: 5ch;
+  color: var(--sub);
+  text-align: right;
+  font: 11px var(--mono);
+}
+.recordType {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--text);
+}
+.event.recordRow .preview {
+  font: 12px var(--mono);
+  color: var(--sub);
+  font-weight: 400;
+}
+@container (max-width: 530px) {
+  .recordRow .preview {
+    display: none;
+  }
+  .recordType {
+    font-size: 11px;
+  }
+}
+@container (max-width: 385px) {
+  .recordRow time {
+    display: none;
+  }
 }
 .eventIcon {
   --tone: var(--sub);
@@ -923,11 +965,13 @@ small {
   animation: refreshDone 1.2s ease-out;
 }
 @keyframes refreshDone {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0;
     transform: scale(0.65);
   }
-  15%, 88% {
+  15%,
+  88% {
     opacity: 1;
     transform: scale(1);
   }

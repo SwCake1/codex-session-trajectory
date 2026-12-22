@@ -2,7 +2,7 @@ import './base.css'
 import { CompactionRow } from './Compaction'
 import { flushSync } from 'react-dom'
 import { Updates, type View } from './updates'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
@@ -21,6 +21,7 @@ import {
   CornerDownRight,
   FolderArchive,
   Layers,
+  Merge,
   LoaderCircle,
   Paperclip,
   RefreshCw,
@@ -37,9 +38,11 @@ import {
   type Usage,
   type Entry,
   type Reply,
+  type RecordRef,
   type Turn,
 } from '../model'
 import { start, call } from './bridge'
+import { indexHistory, sameSelection } from './records'
 import { Help, modifier } from './help'
 import { time, fmt, cacheStats, compactTokens, labels, ms, matches, failed, success, status } from './format'
 import { EventIcon } from './EventIcon'
@@ -167,8 +170,41 @@ function Attachments({ names }: { names?: string[] }) {
     </span>
   )
 }
-function EventRow({ e, selected, choose }: { e: Entry; selected: boolean; choose: () => void }) {
+function EventRow({
+  e,
+  selected,
+  choose,
+  sources,
+  records,
+}: {
+  e: Entry
+  selected: boolean
+  choose: () => void
+  sources?: number[]
+  records: RecordRef[]
+}) {
   const tool = e.kind === 'tool'
+  if (e.record) {
+    const { line, type } = e.record
+    return (
+      <button
+        className={'event recordRow ' + e.kind + (e.parent ? ' child' : '')}
+        data-help="raw"
+        data-key={e.key}
+        aria-pressed={selected}
+        onClick={choose}
+        title={'#' + line + ' · ' + type + '\n' + e.label}
+      >
+        <span className="recordLine" data-help="source">
+          #{line}
+        </span>
+        <time data-help="timestamp">{time(e.at)}</time>
+        <EventIcon kind={e.kind} toolIcon={e.toolIcon} />
+        <code className="recordType">{type}</code>
+        <span className="preview">{e.label}</span>
+      </button>
+    )
+  }
   const Status = failed(e) ? XCircle : success(e) ? CheckCircle2 : CircleDashed
   const showLabel = !['user', 'assistant'].includes(e.kind) || !e.preview
   return (
@@ -182,6 +218,22 @@ function EventRow({ e, selected, choose }: { e: Entry; selected: boolean; choose
       <time data-help="timestamp">{time(e.at)}</time>
       {e.parent && <CornerDownRight size={12} data-help="subcalls" />}
       <EventIcon kind={e.kind} toolIcon={e.toolIcon} />
+      {sources && sources.length > 1 && (
+        <span
+          className="recordCount"
+          data-help="merge"
+          aria-label={'Записей в событии: ' + sources.length}
+          title={
+            sources
+              .slice(0, 12)
+              .map((i) => '#' + records[i].line + ' · ' + records[i].type)
+              .join('\n') + (sources.length > 12 ? '\n…' : '')
+          }
+        >
+          <Layers size={12} />
+          {sources.length}
+        </span>
+      )}
       <Attachments names={e.mentions} />
       {e.compaction && <CompactionRow data={e.compaction} />}
       {!e.compaction && showLabel && (
@@ -238,9 +290,16 @@ type Row = {
   tools?: number
   prompt?: Entry
 }
+const rowHeight = (row: Row) => (row.turn ? 39 : 36)
+function countTools(entries: Entry[]) {
+  return new Set(entries.filter((e) => e.kind === 'tool').map((e) => e.record?.eventKey ?? e.key)).size
+}
 function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
   const [snapshot, set] = useState(initial)
   const { data, handle } = snapshot
+  const [merge, setMerge] = useState(restore?.merge ?? true)
+  const index = useMemo(() => indexHistory(data), [data])
+  const events = useMemo(() => (merge ? data.events : index.expand()), [data, index, merge])
   const [busy, wait] = useState(false),
     [error, notify] = useState('')
   const [refreshed, setRefreshed] = useState(false)
@@ -256,8 +315,11 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
   }
   const [timed, duration] = useState(restore?.timed ?? true)
   const [preferredTab, changeTab] = useState(restore?.preferredTab ?? 'Preview')
-  const [selected, pick] = useState(restore?.selected)
+  const [recordTab, changeRecordTab] = useState(restore?.recordTab ?? 'Raw')
+  // Keep the exact raw selection when crossing into a group and back.
+  const [selection, pick] = useState(restore?.selected)
   const [q, search] = useState(restore?.q ?? '')
+  const selected = selection && index.keyFor(selection, merge, q)
   const [hidden, setHidden] = useState<HiddenTypes>(restore?.hidden ?? new Map())
   const [range, filter] = useState(restore?.range)
   const [folded, fold] = useState(restore?.folded ?? new Set<number>())
@@ -266,16 +328,17 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
   const scroller = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null)
   const scrollBefore = useRef<{ key: string; offset: number }>()
-  const spans = useMemo(() => projectTime(data.events, timed), [data.events, timed])
+  const keepScroll = useRef(false)
+  const spans = useMemo(() => projectTime(events, timed), [events, timed])
   const visibleSpans = useMemo(
     () => (hidden.size ? spans.filter((s) => !isHidden(hidden, s.e)) : spans),
     [spans, hidden],
   )
   const visibleEvents = useMemo(
-    () => (hidden.size ? data.events.filter((e) => !isHidden(hidden, e)) : data.events),
-    [data.events, hidden],
+    () => (hidden.size ? events.filter((e) => !isHidden(hidden, e)) : events),
+    [events, hidden],
   )
-  const chosen = data.events.find((e) => e.key === selected)
+  const chosen = events.find((e) => e.key === selected)
   function changeTypes(next: HiddenTypes) {
     if (chosen && isHidden(next, chosen)) pick(undefined)
     setHidden(next)
@@ -297,7 +360,8 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     const result: Row[] = []
     const added = new Set<number>()
     for (const e of visibleEvents) {
-      if ((inRange && !inRange.has(e.key)) || (q.trim() && !matches(e, q))) continue
+      if (inRange && !inRange.has(e.key)) continue
+      if (q.trim() && (merge ? index.matchingRecord(e.key, q) == null : !matches(e, q))) continue
       if (e.turn) {
         const group = groups.get(e.turn)!
         const closed = !filtering && folded.has(e.turn)
@@ -308,7 +372,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
             turn: data.turns[e.turn - 1],
             closed,
             count: group.length,
-            tools: group.filter((v) => v.kind === 'tool').length,
+            tools: countTools(group),
             prompt: group.find((v) => v.kind === 'user'),
           })
         }
@@ -318,12 +382,12 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
       result.push({ key: e.key, event: e })
     }
     return result
-  }, [q, range, spans, groups, folded, filtering, sub, data, visibleEvents])
+  }, [q, range, spans, groups, folded, filtering, sub, data, visibleEvents, merge, index])
   const virtual = useVirtualizer({
     count: rows.length,
     initialOffset: restore?.scroll ?? 0,
     getScrollElement: () => scroller.current,
-    estimateSize: (i) => (rows[i]?.turn ? 39 : 36),
+    estimateSize: (i) => rowHeight(rows[i]),
     getItemKey: (i) => rows[i].key,
     overscan: 10,
   })
@@ -331,10 +395,16 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
   // visible list height. Keep the selection on screen on resize only.
   useEffect(() => {
     const el = scroller.current
+    let skipInitial = keepScroll.current
+    keepScroll.current = false
     if (!el || !selected || selected === 'session') return
     const idx = rows.findIndex((r) => r.key === selected)
     if (idx < 0) return
     const observer = new ResizeObserver(() => {
+      if (skipInitial) {
+        skipInitial = false
+        return
+      }
       const pos = virtual.getOffsetForIndex(idx, 'center')
       const row = el.querySelector<HTMLElement>('[data-key="' + selected + '"]')
       const bounds = row?.getBoundingClientRect(),
@@ -345,10 +415,10 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     observer.observe(el)
     return () => observer.disconnect()
   }, [selected, rows, virtual])
-  const tools = visibleEvents.filter((e) => e.kind === 'tool')
-  const available = tools.some((e) => e.parent)
+  const tools = useMemo(() => countTools(visibleEvents), [visibleEvents])
+  const available = visibleEvents.some((e) => e.kind === 'tool' && e.parent)
   const focus = (id: string) => {
-    const e = data.events.find((v) => v.key === id)
+    const e = events.find((v) => v.key === id)
     if (!e) return
     if (!rows.some((r) => r.key === id)) {
       if (isHidden(hidden, e)) setHidden(setTypeVisible(hidden, e.kind, true, e.subtypes?.[0] ?? e.label))
@@ -375,13 +445,38 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     if (data.events.length > 320 && rows.length && !restore)
       virtual.scrollToIndex(rows.length - 1, { align: 'end' })
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const pos = scrollBefore.current
     if (!pos) return
-    const i = rows.findIndex((r) => r.key === pos.key)
-    if (i >= 0) virtual.scrollToOffset((virtual.getOffsetForIndex(i, 'start')?.[0] ?? 0) + pos.offset)
+    let i = rows.findIndex((r) => r.key === pos.key)
+    if (i < 0) i = rows.findIndex((r) => index.logicalKey(r.key) === index.logicalKey(pos.key))
+    if (i >= 0) {
+      let top = 0
+      for (let j = 0; j < i; j++) top += rowHeight(rows[j])
+      virtual.scrollToOffset(Math.max(0, top + pos.offset))
+    }
     scrollBefore.current = undefined
-  }, [snapshot])
+  }, [snapshot, merge])
+  function toggleMerge() {
+    const el = scroller.current
+    if (el) {
+      const visibleChoice = virtual
+        .getVirtualItems()
+        .find(
+          (v) =>
+            rows[v.index].key === selected &&
+            v.start >= el.scrollTop &&
+            v.end <= el.scrollTop + el.clientHeight,
+        )
+      const anchor = visibleChoice ?? virtual.getVirtualItemForOffset(el.scrollTop)
+      if (anchor) {
+        const key = visibleChoice ? selection! : rows[anchor.index].key
+        keepScroll.current = !visibleChoice
+        scrollBefore.current = { key: index.keyFor(key, !merge, q), offset: el.scrollTop - anchor.start }
+      }
+    }
+    setMerge(!merge)
+  }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -425,15 +520,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
       if (r.state === 'session') {
         set(r)
         setRefreshed(true)
-        const current = r.data.events.find((e) => e.key === selected)
-        if (
-          selected !== 'session' &&
-          (!current ||
-            current.at !== chosen?.at ||
-            current.label !== chosen?.label ||
-            current.call !== chosen?.call)
-        )
-          pick(undefined)
+        if (selection && !sameSelection(data, r.data, selection)) pick(undefined)
       }
       filter(undefined)
     } catch (ex) {
@@ -506,7 +593,9 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           snapshot,
           preferredTab,
           timed,
-          selected,
+          selected: selection,
+          merge,
+          recordTab,
           q,
           hidden,
           range,
@@ -520,7 +609,13 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           Ходы <b>{data.turns.length}</b>
         </span>
         <span data-help="calls">
-          {hidden.size ? 'Вызовы на экране' : 'Вызовы'} <b>{tools.length}</b>
+          {hidden.size ? 'Вызовы на экране' : 'Вызовы'} <b>{tools}</b>
+        </span>
+        <span
+          data-help="records"
+          title={fmt(data.events.length) + ' событий · ' + fmt(data.records.length) + ' записей JSONL'}
+        >
+          События <b>{fmt(events.length)}</b> / {fmt(data.records.length)}
         </span>
         {data.tokens ? (
           <TokenStats
@@ -566,6 +661,14 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
               {t.name}
             </button>
           ))}
+          <button
+            aria-pressed={merge}
+            onClick={toggleMerge}
+            data-help="merge"
+            title={merge ? 'Показать каждую запись JSONL отдельно' : 'Объединить связанные записи'}
+          >
+            <Merge size={14} /> Merge
+          </button>
         </div>
         <div className="searchTools">
           <label className="search" data-help="search">
@@ -580,7 +683,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
             />
             {filtering ? <span>{numbers}</span> : <kbd>/</kbd>}
           </label>
-          <TypeFilter events={data.events} hidden={hidden} change={changeTypes} />
+          <TypeFilter events={events} hidden={hidden} change={changeTypes} />
         </div>
       </div>
       <Timeline spans={visibleSpans} range={range} filter={filter} select={focus} selected={selected} />
@@ -640,7 +743,13 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
                       <span data-help={t.basis === 'interval' ? 'interval' : 'timing'}>{ms(t.duration)}</span>
                     </button>
                   ) : (
-                    <EventRow e={r.event!} selected={r.key === selected} choose={() => pick(r.key)} />
+                    <EventRow
+                      e={r.event!}
+                      sources={index.sources.get(r.key)}
+                      records={data.records}
+                      selected={r.key === selected}
+                      choose={() => pick(r.key)}
+                    />
                   )}
                 </div>
               )
@@ -677,7 +786,11 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
               layout={layout}
               resize={resize}
               title={
-                (chosen.kind === 'tool' ? chosen.label : labels[chosen.kind]) +
+                (chosen.record
+                  ? '#' + chosen.record.line + ' · ' + chosen.record.type
+                  : chosen.kind === 'tool'
+                    ? chosen.label
+                    : labels[chosen.kind]) +
                 (chosen.turn ? ' · Ход ' + chosen.turn : '') +
                 (chosen.at != null ? ' · ' + time(chosen.at) : '')
               }
@@ -685,8 +798,8 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
               close={() => pick(undefined)}
             >
               <Inspector
-                preferredTab={preferredTab}
-                change={changeTab}
+                preferredTab={merge ? preferredTab : recordTab}
+                change={merge ? changeTab : changeRecordTab}
                 key={handle + chosen.key}
                 handle={handle}
                 entry={chosen}

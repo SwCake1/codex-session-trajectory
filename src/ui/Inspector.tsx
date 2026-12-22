@@ -245,6 +245,42 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
       active = false
     }
   }, [handle, e.key, retry])
+  if (e.record) {
+    const source = preferredTab === 'Source'
+    return (
+      <>
+        <nav className="tabs" aria-label="Детали записи">
+          {['Raw', 'Source'].map((name) => (
+            <button
+              key={name}
+              data-help={name.toLowerCase()}
+              aria-pressed={name === (source ? 'Source' : 'Raw')}
+              onClick={() => change(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div className="info" key={preferredTab} data-help={source ? 'source' : 'raw'}>
+          {err ? (
+            <button
+              className="link"
+              onClick={() => {
+                error('')
+                again(retry + 1)
+              }}
+            >
+              {err} Повторить
+            </button>
+          ) : d ? (
+            <Code text={source ? d.source.join('\n') : d.raw} />
+          ) : (
+            <p>Читаю запись…</p>
+          )}
+        </div>
+      </>
+    )
+  }
   const tool = e.kind === 'tool'
   const turn = data.turns.find((t) => t.number === e.turn)
   const parent = e.parent && data.events.find((a) => a.call === e.parent)

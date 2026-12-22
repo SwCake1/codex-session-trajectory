@@ -37,8 +37,16 @@ export interface Compaction {
   before?: RequestInput
   after?: RequestInput
 }
+// Position in Summary.records identifies a record even when file line numbers restart.
+export interface RecordRef {
+  eventKey: string
+  line: number
+  type: string
+  at?: number
+}
 export interface Entry {
   key: string
+  record?: RecordRef
   kind: Kind
   label: string
   preview: string
@@ -90,6 +98,7 @@ export interface Summary {
   turns: Turn[]
   warnings: string[]
   events: Entry[]
+  records: RecordRef[]
 }
 export type PreviewPart =
   | { type: 'text'; text: string }
