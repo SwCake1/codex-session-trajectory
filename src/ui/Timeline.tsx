@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { X, Plus, Minus } from 'lucide-react'
+import { Clock3, Plus, Minus } from 'lucide-react'
 import type { Entry } from '../model'
 import { ms, time, failed } from './format'
 export type Range = [number, number]
@@ -20,10 +20,26 @@ export function projectTime(events: Entry[], timed: boolean) {
   const min = spans.reduce((n, s) => Math.min(n, s.a), Infinity)
   const max = spans.reduce((n, s) => Math.max(n, s.b), -Infinity)
   const pct = (v: number) => (100 * (v - min)) / Math.max(max - min, 1)
-  return spans.map((s) => ({ ...s, left: pct(s.a), right: pct(s.b) }))
+  return {
+    spans: spans.map((s) => ({ ...s, left: pct(s.a), right: pct(s.b) })),
+    rangeLabel([left, right]: Range) {
+      if (!spans.length) return 'Диапазон'
+      const from = min + ((max - min) * left) / 100
+      const to = min + ((max - min) * right) / 100
+      if (!timed) {
+        // Include both intervals touching a boundary, just like the list filter.
+        const first = Math.max(1, Math.ceil(from))
+        const last = Math.min(spans.length, Math.floor(to) + 1)
+        return first === last ? '№ ' + first : '№ ' + first + '–' + last
+      }
+      const stamp = (t: number) => time(t) + '.' + String(Math.floor(t) % 1000).padStart(3, '0')
+      const format = to - from < 1000 ? stamp : time
+      return format(from) + ' – ' + format(to)
+    },
+  }
 }
 // Keep the SVG children stable during a pinch, even with thousands of events.
-function Zoom({ children }: { children: ReactNode }) {
+function Zoom({ children, timed, toggleTime }: { children: ReactNode } & TimeMode) {
   const viewport = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   const zoom = useRef(1)
@@ -78,6 +94,16 @@ function Zoom({ children }: { children: ReactNode }) {
       >
         <div style={{ width: scale * 100 + '%' }}>{children}</div>
       </div>
+      <button
+        className="duration"
+        aria-label="Реальная длительность"
+        aria-pressed={timed}
+        title={timed ? 'Показать операции равной ширины' : 'Показать реальную длительность'}
+        data-help="duration"
+        onClick={toggleTime}
+      >
+        <Clock3 size={15} />
+      </button>
       <div className="zoomControls">
         <button
           title="Приблизить"
@@ -107,14 +133,18 @@ function Zoom({ children }: { children: ReactNode }) {
     </>
   )
 }
-interface Props {
-  spans: ReturnType<typeof projectTime>
+interface TimeMode {
+  timed: boolean
+  toggleTime: () => void
+}
+interface Props extends TimeMode {
+  spans: ReturnType<typeof projectTime>['spans']
   range?: Range
   select: (key: string) => void
   selected?: string
   filter: (r?: Range) => void
 }
-export function Timeline({ spans, range, selected, select, filter }: Props) {
+export function Timeline({ spans, range, selected, select, filter, timed, toggleTime }: Props) {
   const [drag, setDrag] = useState<Range>()
   const start = useRef<number>()
   const target = useRef<string>()
@@ -130,7 +160,7 @@ export function Timeline({ spans, range, selected, select, filter }: Props) {
           </span>
         ))}
       </div>
-      <Zoom>
+      <Zoom timed={timed} toggleTime={toggleTime}>
         <div
           className="plot"
           onPointerDown={(ev) => {
@@ -199,11 +229,6 @@ export function Timeline({ spans, range, selected, select, filter }: Props) {
           {!spans.length && <span className="noTime">Нет событий на шкале</span>}
         </div>
       </Zoom>
-      {range && (
-        <button title="Сбросить диапазон" onClick={() => filter()}>
-          <X size={14} />
-        </button>
-      )}
     </section>
   )
 }

@@ -63,13 +63,18 @@ Click **Session** to see the thread ID, available models, client and Git metadat
 
 - **Input** shows input and system events, **Model** shows model activity, and **Tools** shows tool calls. Click a marker to jump to its event. Drag across the timeline to keep only events that overlap the selected range. Errors have a distinct color and an icon in the event list.
 - **Zoom and scroll.** Pinch on a trackpad to zoom around the pointer from 1× to 128×. Swipe horizontally with two fingers to pan. With a mouse, hold Ctrl or ⌘ and scroll to zoom, or scroll normally to pan. Use **+** and **−** on the right and click the zoom value to reset. When the timeline has focus, press **+**, **−**, or **0**.
-- **Duration** switches between elapsed time, including pauses, and evenly spaced operations. In elapsed-time mode, a single timestamp without a duration appears as a point. Switch to sequential mode to see entries without timestamps. Short markers have wider click targets.
+- The **clock button** beside the zoom controls switches between elapsed time, including pauses, and evenly spaced operations. When the clock is highlighted, a single timestamp without a duration appears as a point. Turn it off to see entries without timestamps. Switching modes clears the selected range.
+
+### Organize events below the timeline
+
 - **Turns** collapses all turns. Use the arrow beside a turn to collapse it individually. **Subcalls** hides nested calls when the log explicitly identifies their parent. Collapsing a group preserves the inspector selection. To hide all tool calls, clear **Tools** in the **Types** menu.
-- **Merge** is on when you open a conversation. The number on the layers icon shows how many log records make up an event. Hover over the icon to see line numbers and types for the first 12 records. Turn **Merge** off to see each record separately, including duplicates. Switching modes preserves the selection, scroll position, search, and filters.
+- Each conversation opens with related records grouped into events. The number on the layers icon shows how many log records make up an event. Hover over the icon to see line numbers and types for the first 12 records. Turn **Records** on to see each record separately, including duplicates. Switching modes preserves the selection, scroll position, search, and filters.
 
 ### Filter and search
 
-The **Types** menu next to search filters both the list and the timeline. Choose **Clear all**, then select the categories you want. Expand **Tools** or **Other events** to filter by name. Counts show all loaded events before filtering. **Select all** restores every type while preserving the search query and time range.
+The **Types** menu beside **Records** filters both the list and the timeline. Choose **Clear all**, then select the categories you want. Expand **Tools** or **Other events** to filter by name. Counts show all loaded events before filtering. **Select all** restores every type while preserving the search query and time range.
+
+The selected range appears beside search as local times or positions on the sequential timeline. Click it to remove the range and keep your query. Use **×** inside the search field to clear just the query. The number in the field counts matching events.
 
 Press **/** to focus search. Separate terms with spaces to require every condition. Search covers event summaries across the entire loaded history, including collapsed groups.
 
@@ -114,9 +119,9 @@ The comparison uses `usage` and `last_token_usage`. It excludes cumulative total
 
 ### Match an event to its log records
 
-Select an event and turn **Merge** off. The list shows records in the order the plugin read them, with each record’s physical line number and type, such as `#11 event_msg / exec_command_end`. The timeline uses each record’s own timestamp. **Raw** shows the selected record’s JSON with the usual length limits and redactions. **Source** shows the file and line number. Line numbers can repeat across segments.
+Select an event and turn **Records** on. The list shows records in the order the plugin read them, with each record’s physical line number and type, such as `#11 event_msg / exec_command_end`. The timeline uses each record’s own timestamp. **Raw** shows the selected record’s JSON with the usual length limits and redactions. **Source** shows the file and line number. Line numbers can repeat across segments.
 
-Search for `#11` or `type:exec_command_end` in either mode. With **Merge** on, the results show the event containing the matching record. Tool name, status, and duration filters apply to the whole call. When you turn **Merge** off again, the list remembers which record you selected within the event.
+Search for `#11` or `type:exec_command_end` in either mode. With **Records** off, the results show the event containing the matching record. Tool name, status, and duration filters apply to the whole call. When you turn **Records** on again, the list remembers which record you selected within the event.
 
 The **Events** counter shows the number of event rows in the current mode before filtering on the left and the total number of records read on the right. It excludes turn headers. The **Calls** counter counts a call and its result once in either mode. Switching modes uses the same snapshot. Refresh the panel to load new records.
 

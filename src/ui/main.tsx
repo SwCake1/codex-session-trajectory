@@ -16,12 +16,11 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   CircleDashed,
-  Clock3,
   Coins,
   CornerDownRight,
   FolderArchive,
   Layers,
-  Merge,
+  ListOrdered,
   LoaderCircle,
   Paperclip,
   RefreshCw,
@@ -329,7 +328,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     input = useRef<HTMLInputElement>(null)
   const scrollBefore = useRef<{ key: string; offset: number }>()
   const keepScroll = useRef(false)
-  const spans = useMemo(() => projectTime(events, timed), [events, timed])
+  const { spans, rangeLabel } = useMemo(() => projectTime(events, timed), [events, timed])
   const visibleSpans = useMemo(
     () => (hidden.size ? spans.filter((s) => !isHidden(hidden, s.e)) : spans),
     [spans, hidden],
@@ -546,6 +545,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
     { name: 'Subcalls', on: sub, act: () => hideSub(!sub), no: !available },
   ]
   const numbers = rows.filter((r) => r.event).length
+  const interval = range && rangeLabel(range)
   return (
     <>
       <header className="top">
@@ -632,73 +632,103 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
           </span>
         )}
       </div>
+      <Timeline
+        spans={visibleSpans}
+        range={range}
+        filter={filter}
+        select={focus}
+        selected={selected}
+        timed={timed}
+        toggleTime={() => {
+          duration(!timed)
+          filter(undefined)
+        }}
+      />
       <div className="toolbar">
         <div className="controls">
-          <button
-            aria-pressed={timed}
-            onClick={() => {
-              duration(!timed)
-              filter(undefined)
-            }}
-            data-help="duration"
-            title={timed ? 'Равная ширина операций' : 'Реальная длительность'}
-          >
-            <Clock3 size={14} />
-            Duration
-          </button>
-          {toggles.map((t) => (
+          <div role="group" aria-label="Сворачивание в списке">
+            {toggles.map((t) => (
+              <button
+                key={t.name}
+                title={
+                  t.no
+                    ? 'Нет доступных групп'
+                    : filtering
+                      ? 'Сворачивание недоступно во время поиска и выделения диапазона'
+                      : (t.on ? 'Развернуть ' : 'Свернуть ') + t.name
+                }
+                data-help={t.name.toLowerCase()}
+                aria-pressed={t.on}
+                aria-disabled={t.no || filtering}
+                onClick={() => {
+                  if (!t.no && !filtering) t.act()
+                }}
+              >
+                {t.on ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
+                {t.name}
+              </button>
+            ))}
+          </div>
+          <span className="controlDivider" aria-hidden />
+          <div role="group" aria-label="События на шкале и в списке">
             <button
-              key={t.name}
-              title={t.no ? 'Нет доступных групп' : (t.on ? 'Развернуть ' : 'Свернуть ') + t.name}
-              data-help={t.name.toLowerCase()}
-              aria-pressed={t.on}
-              aria-disabled={t.no || filtering}
-              onClick={() => {
-                if (!t.no && !filtering) t.act()
-              }}
+              aria-pressed={!merge}
+              onClick={toggleMerge}
+              data-help="merge"
+              title={merge ? 'Показать каждую запись JSONL отдельно' : 'Вернуться к объединённым событиям'}
             >
-              {t.on ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
-              {t.name}
+              <ListOrdered size={14} /> Records
             </button>
-          ))}
-          <button
-            aria-pressed={merge}
-            onClick={toggleMerge}
-            data-help="merge"
-            title={merge ? 'Показать каждую запись JSONL отдельно' : 'Объединить связанные записи'}
-          >
-            <Merge size={14} /> Merge
-          </button>
+            <TypeFilter events={events} hidden={hidden} change={changeTypes} />
+          </div>
         </div>
         <div className="searchTools">
-          <label className="search" data-help="search">
-            <Search size={14} />
-            <input
-              ref={input}
-              type="search"
-              placeholder="Поиск"
-              value={q}
-              onChange={(e) => search(e.target.value)}
-              aria-label="Поиск событий"
-            />
-            {filtering ? <span>{numbers}</span> : <kbd>/</kbd>}
-          </label>
-          <TypeFilter events={events} hidden={hidden} change={changeTypes} />
+          {interval && (
+            <button
+              className="rangeFilter"
+              title={'Сбросить диапазон ' + interval}
+              aria-label={'Сбросить диапазон ' + interval}
+              data-help="range"
+              onClick={() => filter(undefined)}
+            >
+              <span>{interval}</span>
+              <X size={13} />
+            </button>
+          )}
+          <div className="search" data-help="search">
+            <label>
+              <Search size={14} />
+              <input
+                ref={input}
+                type="search"
+                placeholder="Поиск"
+                value={q}
+                onChange={(e) => search(e.target.value)}
+                aria-label="Поиск событий"
+              />
+            </label>
+            {filtering && (
+              <span role="status" aria-label="Найдено событий">
+                {fmt(numbers)}
+              </span>
+            )}
+            {q ? (
+              <button
+                aria-label="Очистить поиск"
+                title="Очистить поиск"
+                onClick={() => {
+                  search('')
+                  input.current?.focus()
+                }}
+              >
+                <X size={14} />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </div>
         </div>
       </div>
-      <Timeline spans={visibleSpans} range={range} filter={filter} select={focus} selected={selected} />
-      {filtering && (
-        <button
-          className="resetFilters"
-          onClick={() => {
-            search('')
-            filter(undefined)
-          }}
-        >
-          Сбросить {q.trim() && range ? 'поиск и диапазон' : range ? 'диапазон' : 'поиск'} · {numbers}{' '}
-          <X size={13} />
-        </button>
-      )}
       {(error || data.warnings.length > 0) && (
         <div className="warning" role="alert">
           {error || data.warnings.join(' ')}
