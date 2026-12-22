@@ -677,7 +677,7 @@ function Explorer({ initial, restore }: { initial: Loaded; restore?: View }) {
               data-help="merge"
               title={merge ? 'Показать каждую запись JSONL отдельно' : 'Вернуться к объединённым событиям'}
             >
-              <ListOrdered size={14} /> Records
+              <ListOrdered size={14} /> Raw
             </button>
             <TypeFilter events={events} hidden={hidden} change={changeTypes} />
           </div>
