@@ -33,6 +33,7 @@ import {
   READ,
   SAVE_LAYOUT,
   defaultLayout,
+  isToolKind,
   type Layout,
   type Usage,
   type Entry,
@@ -182,7 +183,7 @@ function EventRow({
   sources?: number[]
   records: RecordRef[]
 }) {
-  const tool = e.kind === 'tool'
+  const tool = isToolKind(e.kind)
   if (e.record) {
     const { line, type } = e.record
     return (
@@ -291,7 +292,7 @@ type Row = {
 }
 const rowHeight = (row: Row) => (row.turn ? 39 : 36)
 function countTools(entries: Entry[]) {
-  return new Set(entries.filter((e) => e.kind === 'tool').map((e) => e.record?.eventKey ?? e.key)).size
+  return new Set(entries.filter((e) => isToolKind(e.kind)).map((e) => e.record?.eventKey ?? e.key)).size
 }
 function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
   const [snapshot, set] = useState(initial)
@@ -377,7 +378,7 @@ function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
         }
         if (closed) continue
       }
-      if (!filtering && sub && e.kind === 'tool' && e.parent) continue
+      if (!filtering && sub && isToolKind(e.kind) && e.parent) continue
       result.push({ key: e.key, event: e })
     }
     return result
@@ -415,7 +416,7 @@ function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
     return () => observer.disconnect()
   }, [selected, rows, virtual])
   const tools = useMemo(() => countTools(visibleEvents), [visibleEvents])
-  const available = visibleEvents.some((e) => e.kind === 'tool' && e.parent)
+  const available = visibleEvents.some((e) => isToolKind(e.kind) && e.parent)
   const focus = (id: string) => {
     const e = events.find((v) => v.key === id)
     if (!e) return
@@ -428,7 +429,7 @@ function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
         if (e.turn) next.delete(e.turn)
         return next
       })
-      if (e.kind === 'tool' && e.parent) hideSub(false)
+      if (isToolKind(e.kind) && e.parent) hideSub(false)
     }
     pick(id)
     go(id)
@@ -818,7 +819,7 @@ function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
               title={
                 (chosen.record
                   ? '#' + chosen.record.line + ' · ' + chosen.record.type
-                  : chosen.kind === 'tool'
+                  : isToolKind(chosen.kind)
                     ? chosen.label
                     : labels[chosen.kind]) +
                 (chosen.turn ? ' · Ход ' + chosen.turn : '') +

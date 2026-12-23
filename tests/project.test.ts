@@ -66,7 +66,8 @@ it.each([false, true])('reads exact session, never writes to journal (zstd=%s)',
   expect(data.tokens?.total_tokens).toBe(3420)
   expect(data.turns[0].ttft).toBe(410)
   const tools = data.events.filter((e) => e.kind === 'tool')
-  expect(tools).toHaveLength(5)
+  expect(tools).toHaveLength(4)
+  expect(data.events.filter((e) => e.kind === 'mcp')).toMatchObject([{ label: 'local.check' }])
   expect(tools[0]).toMatchObject({ call: 'test-run', duration: 1380, status: 'failed', basis: 'recorded' })
   expect(tools[1].duration).toBe(470)
   expect(tools.at(-1)?.parent).toBe('check')
@@ -173,6 +174,52 @@ it('detects a counter reset, preserves a zero and drops invalid deltas', async (
   expect(data.warnings).toHaveLength(1)
   expect(data.turns[0].status).toBe('aborted')
 })
+it('classifies MCP by recorded type or namespace and keeps one event for request, item and output', async () => {
+  const request = { type: 'function_call', name: 'BuildProject', call_id: 'build' }
+  const { data, details } = await run([
+    meta(),
+    line(1, 'response_item', request),
+    event(2, 'item_completed', {
+      item: {
+        type: 'McpToolCall',
+        id: 'build',
+        server: 'xcode',
+        tool: request.name,
+        status: 'completed',
+        result: 'Built',
+      },
+    }),
+    line(3, 'response_item', { type: 'function_call_output', call_id: 'build', output: 'Output: Built' }),
+    line(4, 'response_item', { ...request, namespace: 'mcp__xcode', call_id: 'pending' }),
+    line(5, 'response_item', {
+      ...request,
+      name: 'mcp__jira__search',
+      call_id: 'legacy',
+      arguments: { query: 'ios' },
+    }),
+    line(6, 'response_item', { ...request, name: 'xcode.BuildProject', call_id: 'plain' }),
+    line(7, 'response_item', {
+      type: 'custom_tool_call',
+      name: 'exec',
+      input: 'tools.mcp__jira__search()',
+      call_id: 'wrapper',
+    }),
+  ])
+  const calls = data.events.filter((e) => e.call)
+  expect(calls.map((e) => [e.kind, e.label])).toEqual([
+    ['mcp', 'xcode.BuildProject'],
+    ['mcp', 'xcode.BuildProject'],
+    ['mcp', 'jira.search'],
+    ['tool', 'xcode.BuildProject'],
+    ['tool', 'exec'],
+  ])
+  expect(details.get(calls[0].key)?.sources).toHaveLength(3)
+  expect(calls[0]).toMatchObject({ status: 'completed', preview: 'Built' })
+  expect(calls[2].preview).toBe('ios')
+  expect(calls[2].toolIcon).toBeUndefined()
+  expect(calls.filter((e) => matches(e, 'type:mcp tool:xcode.'))).toEqual(calls.slice(0, 2))
+  expect(matches(calls[0], 'type:tool')).toBe(false)
+})
 it('joins item boundaries, distinguishes duration evidence and avoids replaying private reasoning', async () => {
   const item = { type: 'McpToolCall', server: 'test', tool: 'example', id: 'x' }
   const { data, details } = await run([
@@ -190,6 +237,7 @@ it('joins item boundaries, distinguishes duration evidence and avoids replaying 
     }),
   ])
   expect(data.events[1]).toMatchObject({
+    kind: 'mcp',
     label: 'test.example',
     status: 'failed',
     duration: 20,

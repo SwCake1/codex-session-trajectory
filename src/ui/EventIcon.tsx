@@ -12,6 +12,7 @@ import {
   Hourglass,
   Image,
   Layers,
+  Plug,
   Search,
   Settings2,
   Shield,
@@ -24,6 +25,7 @@ import type { Entry } from '../model'
 
 const icons = {
   tool: SquareTerminal,
+  mcp: Plug,
   review: Shield,
   settings: SlidersHorizontal,
   environment: Layers,

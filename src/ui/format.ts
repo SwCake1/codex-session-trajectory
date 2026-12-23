@@ -1,4 +1,4 @@
-import type { Entry, Kind, Usage } from '../model'
+import { isToolKind, type Entry, type Kind, type Usage } from '../model'
 
 const clock = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 export const time = (t?: number) => (t == null ? '—' : clock.format(t))
@@ -50,6 +50,7 @@ export const labels: Record<Kind, string> = {
   reasoning: 'Рассуждение',
   context: 'Контекст',
   tool: 'Инструмент',
+  mcp: 'MCP',
   review: 'Автопроверка',
   settings: 'Настройки',
   environment: 'Окружение',
@@ -69,7 +70,7 @@ export function matches(e: Entry, q: string, record = e.record) {
       const [field, value] = term.split(':')
       if (record && /^#\d+$/.test(term)) return String(record.line) === term.slice(1)
       if (value) {
-        if (field === 'tool') return e.kind === 'tool' && e.label.toLowerCase().includes(value)
+        if (field === 'tool') return isToolKind(e.kind) && e.label.toLowerCase().includes(value)
         if (field === 'turn') return String(e.turn) === value
         if (field === 'type')
           return e.kind === value || record?.type.toLowerCase().split(' / ').includes(value)

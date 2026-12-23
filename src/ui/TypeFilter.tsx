@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, ListFilter } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Entry, Kind } from '../model'
+import { isToolKind, type Entry, type Kind } from '../model'
 import { EventIcon } from './EventIcon'
 import { fmt } from './format'
 
@@ -12,6 +12,7 @@ const names: Record<Kind, string> = {
   agent: 'Субагенты',
   review: 'Автопроверка',
   tool: 'Инструменты',
+  mcp: 'MCP',
   context: 'Контекст',
   compaction: 'Сжатие контекста',
   settings: 'Настройки',
@@ -52,7 +53,7 @@ function options(events: Entry[]) {
   for (const { kind, label, subtypes } of events) {
     const group = groups.get(kind)!
     group.count++
-    for (const tag of subtypes ?? (kind === 'tool' || kind === 'other' ? [label] : []))
+    for (const tag of subtypes ?? (isToolKind(kind) || kind === 'other' ? [label] : []))
       group.labels.set(tag, (group.labels.get(tag) ?? 0) + 1)
   }
   return [...groups.values()]

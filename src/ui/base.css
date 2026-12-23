@@ -656,6 +656,9 @@ kbd {
 .eventIcon.tool {
   --tone: var(--orange);
 }
+.eventIcon.mcp {
+  --tone: var(--teal);
+}
 .eventIcon.context,
 .eventIcon.compaction,
 .eventIcon.settings,
@@ -761,13 +764,13 @@ kbd {
   color: var(--text);
   font-weight: bold;
 }
-.tool .label,
-.tool .preview,
+:is(.tool, .mcp) .label,
+:is(.tool, .mcp) .preview,
 code,
 pre {
   font: 12px/1.55 var(--mono);
 }
-.tool .label {
+:is(.tool, .mcp) .label {
   /* Menlo renders 500 as regular and jumps straight to bold above it. */
   -webkit-text-stroke: 0.2px;
   max-width: 38%;
@@ -1130,7 +1133,7 @@ small {
   .event {
     font-size: 12px;
   }
-  .tool .label {
+  :is(.tool, .mcp) .label {
     font-size: 11px;
     max-width: 37%;
   }

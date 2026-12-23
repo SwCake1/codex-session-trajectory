@@ -3,6 +3,7 @@ export type Kind =
   | 'user'
   | 'assistant'
   | 'tool'
+  | 'mcp'
   | 'review'
   | 'settings'
   | 'environment'
@@ -15,6 +16,8 @@ export type Kind =
   | 'error'
   | 'agent'
   | 'other'
+export const isToolKind = (kind: Kind) => kind === 'tool' || kind === 'mcp'
+
 export type Usage = Partial<
   Record<
     | 'input_tokens'

@@ -254,7 +254,8 @@ try {
     const subcalls = element('.controls').getByText('Subcalls', { exact: true })
     await subcalls.click()
     assert.equal(await element('.event.tool.child').count(), 0)
-    assert.equal(await element('.event.tool').count(), 4)
+    assert.equal(await element('.event.tool').count(), 3)
+    assert.equal(await element('.event.mcp .lucide-plug').count(), 1)
     await subcalls.click()
     await element('.event.tool.child').waitFor()
     await tool.click()
@@ -423,7 +424,7 @@ try {
         const rows = []
         for (const icon of icons) {
           const style = getComputedStyle(icon)
-          const tone = ['blue', 'magenta', 'violet', 'orange', 'green', 'red', 'sub'].find(
+          const tone = ['blue', 'magenta', 'violet', 'orange', 'teal', 'green', 'red', 'sub'].find(
             (name) => style.getPropertyValue('--' + name) === style.getPropertyValue('--tone'),
           )
           const kind = icon.classList[1]
@@ -442,6 +443,7 @@ try {
         ['magenta', 'assistant'],
         ['violet', 'reasoning', 'agent', 'review'],
         ['orange', 'tool'],
+        ['teal', 'mcp'],
         ['green', 'context', 'compaction', 'settings', 'environment'],
         ['red', 'error'],
         ['sub', 'usage', 'turn', 'system', 'other'],
@@ -455,6 +457,23 @@ try {
     await shot('event-icons')
     await menu.getByText('Снять всё').click()
     assert.equal(await element('.event,.turnHeader,.plot [data-record]').count(), 0)
+    assert.equal(await element('aside').count(), 0)
+    await checkbox('MCP').check()
+    assert.equal(await element('.event').count(), 1)
+    assert.equal(await element('.event.mcp .label').textContent(), 'local.check')
+    assert.equal(await element('.event.mcp .state.ok').count(), 1)
+    assert.equal(await element('.plot .toolBar').count(), 1)
+    assert.equal(await element('.stats [data-help=calls] b').textContent(), '1')
+    await menu.getByRole('button', { name: 'MCP по названию' }).click()
+    await checkbox('local.check').uncheck()
+    assert.equal(await element('.event').count(), 0)
+    await checkbox('MCP').check()
+    await element('.event.mcp').click()
+    await element('.tabs').getByText('Result').waitFor()
+    await element('.tabs').getByText('Timing').waitFor()
+    await shot('mcp')
+    await types.click()
+    await checkbox('MCP').uncheck()
     assert.equal(await element('aside').count(), 0)
     await checkbox('Токены').check()
     assert.equal(await element('.event.usage').count(), 2)

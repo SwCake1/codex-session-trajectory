@@ -93,12 +93,12 @@ Click **Session** to see the thread ID, available models, client and Git metadat
 
 ### Organize events below the timeline
 
-- **Turns** collapses all turns. Use the arrow beside a turn to collapse it individually. **Subcalls** hides nested calls when the log explicitly identifies their parent. Collapsing a group preserves the inspector selection. To hide all tool calls, clear **Tools** in the **Types** menu.
+- **Turns** collapses all turns. Use the arrow beside a turn to collapse it individually. **Subcalls** hides nested calls when the log explicitly identifies their parent. Collapsing a group preserves the inspector selection. To hide all tool calls, clear **Tools** and **MCP** in the **Types** menu.
 - Each conversation opens with related records grouped into events. The number on the layers icon shows how many log records make up an event. Hover over the icon to see line numbers and types for the first 12 records. Enable **Raw** in the toolbar below the timeline to see each record separately, including duplicates. Switching modes preserves the selection, scroll position, search, and filters.
 
 ### Filter and search
 
-The **Types** menu beside **Raw** filters both the list and the timeline. Choose **Clear all**, then select the categories you want. Expand **Tools** or **Other events** to filter by name. Counts show all loaded events before filtering. **Select all** restores every type while preserving the search query and time range.
+The **Types** menu beside **Raw** filters both the list and the timeline. Choose **Clear all**, then select the categories you want. Expand **Tools**, **MCP**, or **Other events** to filter by name. Counts show all loaded events before filtering. **Select all** restores every type while preserving the search query and time range.
 
 The selected range appears beside search as local times or positions on the sequential timeline. Click it to remove the range and keep your query. Use **×** inside the search field to clear just the query. The number in the field counts matching events.
 
@@ -107,6 +107,8 @@ Press **/** to focus search. Separate terms with spaces to require every conditi
 | Query | Matches |
 | --- | --- |
 | `tool:exec_command duration:>1s` | Calls to `exec_command` that took longer than one second |
+| `type:mcp` | MCP calls across all servers |
+| `type:mcp tool:xcode.` | Calls to the Xcode MCP server |
 | `status:error` | Errors |
 | `turn:2` | Events in the second turn |
 | `type:assistant` | Assistant messages |

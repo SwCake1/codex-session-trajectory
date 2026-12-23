@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Clock3, Plus, Minus } from 'lucide-react'
-import type { Entry } from '../model'
+import { isToolKind, type Entry } from '../model'
 import { ms, time, failed } from './format'
 export type Range = [number, number]
 const lane = (e: Entry) =>
-  e.kind === 'tool' ? 2 : ['assistant', 'reasoning', 'compaction', 'review'].includes(e.kind) ? 1 : 0
+  isToolKind(e.kind) ? 2 : ['assistant', 'reasoning', 'compaction', 'review'].includes(e.kind) ? 1 : 0
 export function projectTime(events: Entry[], timed: boolean) {
   const spans = events.flatMap((e, i) => {
     const start =

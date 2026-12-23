@@ -6,6 +6,7 @@ import { ChevronRight, Copy, Check, X, CodeXml } from 'lucide-react'
 import {
   DETAIL,
   defaultLayout,
+  isToolKind,
   type Layout,
   type Entry,
   type Summary,
@@ -281,7 +282,7 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
       </>
     )
   }
-  const tool = e.kind === 'tool'
+  const tool = isToolKind(e.kind)
   const turn = data.turns.find((t) => t.number === e.turn)
   const parent = e.parent && data.events.find((a) => a.call === e.parent)
   const sections: Record<string, string | undefined> = tool

@@ -9,6 +9,7 @@ import {
   additionalToolsPreview,
   type DescribeEvent,
 } from './eventPreview'
+import { isToolKind } from '../model'
 import type { Compaction, Detail, Entry, JsonMap, Kind, RequestInput, Summary, Turn, Usage } from '../model'
 import type { History, Source } from './files'
 
@@ -458,16 +459,22 @@ export function project(history: History): Snapshot {
         str(a.kind) ??
         toolNames[baseType] ??
         (outputOnly ? 'Результат без вызова' : baseType)
-      const server = str(a.server) ?? str(a.invocation?.server)
-      const fullName = server ? server + '.' + name : name
+      // A direct call can arrive before its McpToolCall item, or have no completion yet.
+      const namespace = type === 'function_call' ? str(a.namespace)?.match(/^mcp__(.+)$/)?.[1] : undefined
+      const legacy = type === 'function_call' ? name.match(/^mcp__(.+?)__(.+)$/) : undefined
+      const mcp = baseType === 'mcp_tool_call' || !!namespace || !!legacy
+      const server = str(a.server) ?? str(a.invocation?.server) ?? namespace ?? legacy?.[1]
+      const fullName = server ? server + '.' + (legacy?.[2] ?? name) : name
       const prev = id ? calls.get(id) : undefined
       const e =
         prev ?? add('tool', fullName, '', { call: id, parent: str(a.parent_call_id) ?? str(a.parentCallId) })
       const d = details.get(e.key)!
       if (prev) {
         owners[index] = prev
-        if (!outputOnly && (e.label === 'Результат без вызова' || wrapped)) e.label = clip(fullName, 140)
+        if (!outputOnly && (e.label === 'Результат без вызова' || wrapped || (mcp && server)))
+          e.label = clip(fullName, 140)
       }
+      if (mcp) e.kind = 'mcp'
       if (id) calls.set(id, e)
       e.parent ??= str(a.parent_call_id) ?? str(a.parentCallId)
       e.start ??=
@@ -671,7 +678,7 @@ export function project(history: History): Snapshot {
     }
   }
   for (const e of events) {
-    if (e.kind === 'tool') {
+    if (isToolKind(e.kind)) {
       const d = details.get(e.key)!
       const parsed = parse(d.payload)
       if (e.label === 'image_view' || e.label === 'view_image') {
@@ -686,7 +693,7 @@ export function project(history: History): Snapshot {
       e.preview =
         picture?.type === 'image' ? brief(picture.name) : summary ? brief(summary.preview) : original
       if (summary) {
-        e.toolIcon = summary.toolIcon
+        if (e.kind === 'tool') e.toolIcon = summary.toolIcon
         e.lineCounts = summary.lineCounts
         if (original !== e.preview) e.searchPreview = original
       }
@@ -702,7 +709,7 @@ export function project(history: History): Snapshot {
     const owner = owners[aliases.get(index) ?? index]
     const safe = safeSource(source)
     const group = details.get(owner.key)!
-    if (group.sources.length < (owner.kind === 'tool' ? 12 : 8)) group.sources.push(safe)
+    if (group.sources.length < (isToolKind(owner.kind) ? 12 : 8)) group.sources.push(safe)
     details.set('r' + index, { sources: [safe] })
     return {
       eventKey: owner.key,
