@@ -52,7 +52,9 @@ const components: Components = {
     </div>
   ),
 }
-const RichText = memo(function RichText({ text }: { text: string }) {
+export const RichText = memo(function RichText({ text }: { text: string }) {
+  // Avoid a costly Markdown parse for large messages without shortening the text.
+  if (text.length > 160000) return <pre>{text}</pre>
   return (
     <SafeText text={text}>
       <div className="markdown">
@@ -65,7 +67,7 @@ const RichText = memo(function RichText({ text }: { text: string }) {
 })
 
 type ImagePart = Extract<PreviewPart, { type: 'image' }>
-function Picture({
+export function Picture({
   part,
   handle,
   eventKey,

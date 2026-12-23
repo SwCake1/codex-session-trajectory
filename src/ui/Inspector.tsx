@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Code } from './Code'
+import { McpPreview, McpSection } from './McpPreview'
 import { Preview } from './Preview'
 import { CompactionInfo } from './Compaction'
 import { EventDetails } from './EventPreview'
-import { ChevronRight, Copy, Check, X, CodeXml } from 'lucide-react'
+import { ChevronRight, X } from 'lucide-react'
 import {
   DETAIL,
   defaultLayout,
@@ -59,117 +61,6 @@ function Metrics({ tokens, basis }: { tokens?: Usage; basis?: string }) {
         </>
       )}
     </>
-  )
-}
-async function copyBlock(block: HTMLElement, fullText?: string) {
-  const selection = window.getSelection()
-  const partial =
-    selection &&
-    !selection.isCollapsed &&
-    block.contains(selection.anchorNode) &&
-    block.contains(selection.focusNode)
-  const value = partial ? selection.toString() : (fullText ?? block.textContent ?? '')
-  try {
-    await navigator.clipboard.writeText(value)
-    return true
-  } catch {
-    // Embedded viewers may deny Clipboard API access but allow a native copy.
-    if (!selection || !block.isConnected) return false
-    const source = document.createElement('pre')
-    if (!partial) {
-      source.style.position = 'fixed'
-      source.style.left = '-10000px'
-      source.textContent = value
-      document.body.append(source)
-      selection.selectAllChildren(source)
-    }
-    try {
-      return document.execCommand('copy')
-    } catch {
-      return false
-    } finally {
-      if (!partial) {
-        selection.removeAllRanges()
-        source.remove()
-      }
-    }
-  }
-}
-function Code({ text, children }: { text: string; children?: ReactNode }) {
-  const block = useRef<HTMLDivElement>(null)
-  const [source, showSource] = useState(false)
-  const [copy, set] = useState('')
-  let shown = text
-  if (!children && /^[\s]*[\[{]/.test(text)) {
-    try {
-      shown = JSON.stringify(JSON.parse(text), null, 2)
-    } catch {
-      /* keep incomplete or plain text */
-    }
-  }
-  return (
-    <div className={children ? 'previewBlock' : 'code'}>
-      <div className={children ? 'previewActions' : undefined}>
-        {children && (
-          <button
-            aria-label="Исходный текст"
-            aria-pressed={source}
-            title={source ? 'Показать Markdown' : 'Исходный текст'}
-            onClick={() => showSource(!source)}
-          >
-            <CodeXml size={16} />
-          </button>
-        )}
-        <button
-          title="Скопировать выделенный текст или весь блок"
-          aria-label="Скопировать"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={async () => {
-            if (!block.current) return
-            set(
-              (await copyBlock(block.current, shown))
-                ? 'ok'
-                : /Mac/.test(navigator.platform)
-                  ? 'Нажмите ⌘C'
-                  : 'Нажмите Ctrl+C',
-            )
-            setTimeout(() => set(''), 1800)
-          }}
-        >
-          {copy === 'ok' ? <Check size={14} /> : copy || <Copy size={14} />}
-        </button>
-      </div>
-      <div ref={block}>
-        {children ? (
-          source ? (
-            <pre>{text}</pre>
-          ) : (
-            children
-          )
-        ) : (
-          <pre>
-            {shown.split('\n').map((line, i) => {
-              const m = /^(\s*)"([\w.-]+)"(\s*:\s*)(.*)$/.exec(line)
-              return (
-                <span key={i}>
-                  {i > 0 && '\n'}
-                  {m ? (
-                    <span data-help={m[2]}>
-                      {m[1]}
-                      <b>"{m[2]}"</b>
-                      {m[3]}
-                      <span>{m[4]}</span>
-                    </span>
-                  ) : (
-                    line
-                  )}
-                </span>
-              )
-            })}
-          </pre>
-        )}
-      </div>
-    </div>
   )
 }
 function Clock({ at }: { at?: number }) {
@@ -229,23 +120,60 @@ interface Props {
   change: (name: string) => void
   select: (id: string) => void
 }
+// Assemble a complete value before rendering or copying it. Stop fetching pages
+// when the user moves on to another event.
+async function readChunks(handle: string, chunk: NonNullable<Detail['chunk']>, active: () => boolean) {
+  const pieces = [chunk.text]
+  let next = chunk.next
+  while (next && active()) {
+    const response = await call(DETAIL, { handle, key: next })
+    if (response.state !== 'detail' || !response.detail.chunk?.text)
+      throw Error('Не удалось прочитать продолжение.')
+    pieces.push(response.detail.chunk.text)
+    next = response.detail.chunk.next
+  }
+  if (active()) return pieces.join('')
+}
+
+async function readDetail(handle: string, key: string, active: () => boolean): Promise<Detail | undefined> {
+  const reply = await call(DETAIL, { handle, key })
+  if (reply.state !== 'detail') throw Error('Не удалось прочитать запись.')
+  if (!reply.detail.chunk) return reply.detail
+  const json = await readChunks(handle, reply.detail.chunk, active)
+  if (json !== undefined) return JSON.parse(json)
+}
+
 export function Inspector({ entry: e, data, handle, select, preferredTab, change }: Props) {
   const [d, set] = useState<Detail>()
   const [err, error] = useState('')
-  const [retry, again] = useState(0)
+  const rawOpen = e.record ? preferredTab !== 'Source' : preferredTab === 'Raw' && e.kind !== 'tool'
+  const pendingRaw = !!d?.rawNext && rawOpen
   useEffect(() => {
+    if (err || (d && !pendingRaw)) return
     let active = true
-    call(DETAIL, { handle, key: e.key })
-      .then((reply) => {
-        if (active && reply.state === 'detail') set(reply.detail)
-      })
-      .catch((ex) => {
-        if (active) error(ex.message)
-      })
+    async function read() {
+      if (d) {
+        const raw = await readChunks(handle, { text: d.raw, next: d.rawNext }, () => active)
+        if (raw !== undefined) set({ ...d, raw, rawNext: undefined })
+      } else {
+        const detail = await readDetail(handle, e.key, () => active)
+        if (active) set(detail)
+      }
+    }
+    read().catch((ex) => {
+      if (active) error(ex.message)
+    })
     return () => {
       active = false
     }
-  }, [handle, e.key, retry])
+  }, [handle, e.key, d, pendingRaw, err])
+  const progress = err ? (
+    <button className="link" onClick={() => error('')}>
+      {err} Повторить
+    </button>
+  ) : (
+    <p>Читаю запись…</p>
+  )
   if (e.record) {
     const source = preferredTab === 'Source'
     return (
@@ -263,40 +191,31 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
           ))}
         </nav>
         <div className="info" key={preferredTab} data-help={source ? 'source' : 'raw'}>
-          {err ? (
-            <button
-              className="link"
-              onClick={() => {
-                error('')
-                again(retry + 1)
-              }}
-            >
-              {err} Повторить
-            </button>
-          ) : d ? (
-            <Code text={source ? d.source.join('\n') : d.raw} />
-          ) : (
-            <p>Читаю запись…</p>
-          )}
+          {d && !pendingRaw ? <Code text={source ? d.source.join('\n') : d.raw} /> : progress}
         </div>
       </>
     )
   }
   const tool = isToolKind(e.kind)
+  const mcp = e.kind === 'mcp'
   const turn = data.turns.find((t) => t.number === e.turn)
   const parent = e.parent && data.events.find((a) => a.call === e.parent)
   const sections: Record<string, string | undefined> = tool
     ? {
-        Preview: d?.parts?.length ? e.preview : undefined,
+        Preview: mcp || d?.parts?.length ? e.preview : undefined,
         Payload: d?.payload,
         Result: d?.result,
         Schema: d?.schema,
       }
     : { Preview: d?.preview, Raw: d?.raw, Source: d?.source.join('\n') }
+  // Put the schema before the call so the response (or a lone request)
+  // stays readable in full. Source is metadata, not another text field.
+  const summaryFields = ['Preview', 'Schema', 'Payload', 'Result'].filter((k) => sections[k] !== undefined)
   const tabs = [
-    'Summary',
+    ...(!mcp ? ['Summary'] : []),
     ...Object.keys(sections).filter((k) => sections[k] !== undefined),
     ...(tool && (e.at != null || e.duration != null || e.start != null || e.end != null) ? ['Timing'] : []),
+    ...(mcp ? ['Summary', 'Raw'] : []),
   ]
   const tab = tabs.includes(preferredTab) ? preferredTab : tabs[0]
   const timing = (
@@ -329,7 +248,7 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
   )
   return (
     <>
-      <nav className="tabs" aria-label="Детали события">
+      <nav className={mcp ? 'tabs mcpTabs' : 'tabs'} aria-label="Детали события">
         {tabs.map((name) => (
           <button
             key={name}
@@ -406,32 +325,33 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
             {(e.kind === 'usage' || e.tokens) && <Metrics tokens={e.tokens} basis={e.tokenBasis} />}
             {e.kind === 'turn' && turn && <Metrics tokens={turn.tokens} basis={turn.tokenBasis} />}
             {!tool && e.kind === 'system' && <SessionInfo data={data} />}
-            {err ? (
-              <button
-                className="link"
-                onClick={() => {
-                  again(retry + 1)
-                  error('')
-                }}
-              >
-                {err} Повторить
-              </button>
-            ) : !d ? (
-              <p>Читаю запись…</p>
-            ) : null}
-            {Object.entries(sections)
-              .filter(([k, v]) => k !== 'Raw' && v !== undefined)
-              .map(([k, v]) => (
+            {!d && progress}
+            {summaryFields.map((k, i) => {
+              const text = k === 'Preview' ? (d?.request ?? sections[k]) : sections[k]
+              const compact = i < summaryFields.length - 1
+              return (
                 <section key={k} data-help={k.toLowerCase()}>
                   <button className="sectionTitle" onClick={() => change(k)}>
                     {k}
                     <ChevronRight size={14} />
                   </button>
                   {!(e.mentions && k === 'Preview') && (
-                    <pre className="excerpt">{v?.slice(0, 640) || 'Пустая строка'}</pre>
+                    <pre className={compact ? 'excerpt' : undefined}>
+                      {(compact ? text?.slice(0, 640) : text) || 'Пустая строка'}
+                    </pre>
                   )}
                 </section>
-              ))}
+              )
+            })}
+            {sections.Source && (
+              <section data-help="source">
+                <button className="sectionTitle" onClick={() => change('Source')}>
+                  Source
+                  <ChevronRight size={14} />
+                </button>
+                <pre>{sections.Source}</pre>
+              </section>
+            )}
             {tool && d && (
               <>
                 <small>
@@ -446,7 +366,15 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
           </>
         ) : tab === 'Timing' ? (
           timing
-        ) : tab === 'Preview' && d?.structured ? (
+        ) : !d || pendingRaw ? (
+          progress
+        ) : tab === 'Raw' ? (
+          <Code text={d.raw} />
+        ) : d.mcp && tab === 'Preview' ? (
+          <McpPreview detail={d} handle={handle} entry={e} />
+        ) : d.mcp && (tab === 'Payload' || tab === 'Result') ? (
+          <McpSection detail={d} field={tab === 'Payload' ? 'payload' : 'result'} />
+        ) : tab === 'Preview' && d.structured ? (
           d.structured.type === 'review' ? (
             <div data-help="review">
               <Field label="Модель проверки" help="review">
@@ -469,12 +397,12 @@ export function Inspector({ entry: e, data, handle, select, preferredTab, change
           ) : (
             <EventDetails info={d.structured} />
           )
-        ) : tab === 'Preview' && tool && d?.parts ? (
+        ) : tab === 'Preview' && tool && d.parts ? (
           <>
             <Preview detail={d} handle={handle} eventKey={e.key} autoLoadLocal />
             <small>В журнале сохранён путь. Файл на диске мог измениться с момента вызова.</small>
           </>
-        ) : tab === 'Preview' && d && ['user', 'assistant', 'reasoning', 'compaction'].includes(e.kind) ? (
+        ) : tab === 'Preview' && ['user', 'assistant', 'reasoning', 'compaction'].includes(e.kind) ? (
           <Code text={d.preview ?? ''}>
             <Preview detail={d} handle={handle} eventKey={e.key} names={e.mentions} />
           </Code>

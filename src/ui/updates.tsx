@@ -13,6 +13,7 @@ export interface View {
   merge?: boolean
   recordTab?: string
   preferredTab: string
+  mcpTab?: string
   timed: boolean
   q: string
   hidden?: HiddenTypes

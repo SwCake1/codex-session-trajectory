@@ -179,7 +179,7 @@ try {
       console.error(e.message)
     })
     page.on('console', (e) => {
-      if (e.type() === 'error') console.error(e.text().slice(0, 250))
+      if (['error', 'warning'].includes(e.type())) console.error(e.text().slice(0, 250))
     })
     await page.route('**/*', (route) => {
       errors.push('unexpected network')
@@ -470,6 +470,8 @@ try {
     await checkbox('MCP').check()
     await element('.event.mcp').click()
     await element('.tabs').getByText('Result').waitFor()
+    assert.equal(await element('.tabs [aria-pressed=true]').textContent(), 'Preview')
+    await element('.mcpPair').filter({ hasText: 'passed' }).waitFor()
     await element('.tabs').getByText('Timing').waitFor()
     await shot('mcp')
     await types.click()
@@ -987,6 +989,300 @@ try {
     await page.setViewportSize({ width: 325, height: 640 })
     await element('.eventDetails pre').first().waitFor()
     assert.ok(await element('.info').evaluate((el) => el.scrollWidth <= el.clientWidth))
+
+    const fullAnswer =
+      'Проверка длинного ответа\n' +
+      'Одна строка с результатами проверки.\n'.repeat(5000) +
+      'Последняя строка 🔎'
+    const fullPayload = JSON.stringify({ query: 'word '.repeat(25000) + 'конец запроса 🔎' })
+    const longRows = [
+      event(15900, 'agent_message', { message: fullAnswer }),
+      line(15910, 'response_item', {
+        type: 'function_call',
+        call_id: 'long-call',
+        name: 'demo_long',
+        arguments: fullPayload,
+        input_schema: { type: 'object' },
+      }),
+      line(15920, 'response_item', {
+        type: 'function_call_output',
+        call_id: 'long-call',
+        output: fullAnswer,
+      }),
+      line(15930, 'response_item', {
+        type: 'function_call',
+        call_id: 'only-request',
+        name: 'demo_pending',
+        arguments: fullPayload,
+      }),
+    ]
+    await appendFile(f.path, longRows.map((r) => JSON.stringify(r) + '\n').join(''))
+    await page.setViewportSize({ width: 1080, height: 740 })
+    await boot(await rpc(OPEN, {}, { thread_id: id }))
+    const tab = (name) => element('.tabs').getByRole('button', { name, exact: true }).click()
+    const checkFull = async (selector, text) => {
+      const block = element(selector)
+      assert.ok((await block.textContent()) === text, 'Incomplete content in ' + selector)
+      assert.ok(
+        await block.evaluate(
+          (el) =>
+            getComputedStyle(el).maxHeight === 'none' &&
+            el.scrollHeight <= el.clientHeight + 1 &&
+            el.scrollWidth <= el.clientWidth + 1,
+        ),
+        'Clipped content in ' + selector,
+      )
+    }
+    await search.fill('type:assistant длинного')
+    await element('.event.assistant').click()
+    await activeTab('Preview')
+    await checkFull('.messagePreview pre', fullAnswer)
+    await tab('Summary')
+    await checkFull('section[data-help=preview] pre', fullAnswer)
+    await shot('full-answer')
+    await tab('Raw')
+    assert.ok(JSON.parse(await element('.code pre').textContent()).payload.message === fullAnswer)
+    await recordsButton.click()
+    await element('.tabs[aria-label="Детали записи"]').waitFor()
+    assert.ok(JSON.parse(await element('.code pre').textContent()).payload.message === fullAnswer)
+    await recordsButton.click()
+    await tab('Summary')
+    await search.fill('tool:demo_long')
+    await element('.event.tool').filter({ hasText: 'demo_long' }).click()
+    await checkFull('section[data-help=result] pre', fullAnswer)
+    assert.equal(await element('section[data-help=payload] .excerpt').count(), 1)
+    await tab('Result')
+    await checkFull('.code pre', fullAnswer)
+    await tab('Payload')
+    assert.ok(JSON.stringify(JSON.parse(await element('.code pre').textContent())) === fullPayload)
+    await tab('Summary')
+    await search.fill('tool:demo_pending')
+    await element('.event.tool').filter({ hasText: 'demo_pending' }).click()
+    await checkFull('section[data-help=payload] pre', fullPayload)
+    assert.equal(
+      await element('aside')
+        .getByRole('button', { name: /Загрузить|Показать весь/ })
+        .count(),
+      0,
+    )
+    console.log('UI: full message, Raw, tool payload and last Summary field OK')
+
+    const mcpEvent = (server, tool, args, result, duration_ms) =>
+      event(16000 + duration_ms, 'item_completed', {
+        item: {
+          type: 'McpToolCall',
+          id: tool,
+          server,
+          tool,
+          arguments: args,
+          result,
+          status: 'completed',
+          duration_ms,
+        },
+      })
+    const content = (text) => ({ content: [{ type: 'text', text }] })
+    const build = {
+      buildResult: 'The project built successfully.',
+      elapsedTime: 160.436,
+      errors: [],
+      fullLogPath: '/demo/BuildProject-Log.txt',
+    }
+    const code =
+      '<?php\n\nfunction title(array $row): string {\n    return trim($row["title"] ?? "");\n}\n\n' +
+      '// ' +
+      'a'.repeat(320) +
+      '\n' +
+      '// sample\n'.repeat(3000) +
+      '// End of file 🔎'
+    const gapBody =
+      '{"results": [{"id": 1, "text": "' +
+      'Длинное сообщение. '.repeat(800) +
+      '…82628 chars truncated…' +
+      'Сохранённый конец. '.repeat(800) +
+      '🔎"}]}'
+    const broken = '{"content":[{"type":"text","text":' + JSON.stringify(gapBody) + '},"isError":false}'
+    const messages = Array.from({ length: 240 }, (_, i) => ({
+      id: i,
+      text: 'message ' + i + ' ' + 'x'.repeat(500),
+    }))
+    const mcpRows = [
+      mcpEvent(
+        'demo',
+        'large_array',
+        {},
+        content(JSON.stringify(Array.from({ length: 25000 }, (_, i) => i))),
+        150,
+      ),
+      mcpEvent('telegram', 'list_messages', { limit: 240 }, content(broken), 170),
+      mcpEvent('demo', 'all_rows', {}, content(JSON.stringify({ results: messages })), 180),
+      mcpEvent(
+        'demo',
+        'all_blocks',
+        {},
+        { content: messages.slice(0, 50).map((row) => content(row.text).content[0]) },
+        190,
+      ),
+      mcpEvent(
+        'demo',
+        'read_file',
+        { file_path: 'data.json' },
+        content(JSON.stringify(content('{"items": [1, 2,'))),
+        300,
+      ),
+      mcpEvent(
+        'gitlab',
+        'get_merge_request_discussions',
+        { project_id: 42, merge_request_iid: 101994 },
+        content('## Обсуждения\n\nРешено **12 из 13**.'),
+        800,
+      ),
+      mcpEvent('gitlab', 'get_repository_file_raw', { file_path: 'src/Example.php' }, content(code), 1250),
+      mcpEvent(
+        'jira',
+        'get_issue',
+        { issue_key: 'ME-123' },
+        content('## Задача ME-123\n\nПроверить **заголовки**'),
+        1400,
+      ),
+      mcpEvent(
+        'demo',
+        'search',
+        { query: 'search' },
+        content(
+          JSON.stringify([
+            { id: 1, name: 'One', tags: ['demo'] },
+            { id: 2, name: 'Two', tags: [] },
+          ]),
+        ),
+        1500,
+      ),
+      mcpEvent(
+        'demo',
+        'screenshot',
+        {},
+        { content: [{ type: 'image', mimeType: 'image/png', data: png.split(',')[1] }] },
+        1700,
+      ),
+      line(18000, 'response_item', {
+        type: 'function_call',
+        call_id: 'BuildProject',
+        name: 'BuildProject',
+        namespace: 'mcp__xcode',
+        arguments: '{"tabIdentifier":"windowtab1"}',
+      }),
+      mcpEvent(
+        'xcode',
+        'BuildProject',
+        { tabIdentifier: 'windowtab1' },
+        { ...content(JSON.stringify(build)), structuredContent: build },
+        163727,
+      ),
+      line(182000, 'response_item', {
+        type: 'function_call_output',
+        call_id: 'BuildProject',
+        output: 'Wall time: 166.2073 seconds\nOutput:\n' + JSON.stringify(build),
+      }),
+    ]
+    await appendFile(f.path, mcpRows.map((r) => JSON.stringify(r) + '\n').join(''))
+    await page.setViewportSize({ width: 1190, height: 760 })
+    await boot(await rpc(OPEN, {}, { thread_id: id }))
+    assert.equal(await element('head title').textContent(), 'Codex Session Trajectory')
+    await search.fill('type:mcp')
+    const mcpRow = (name) => element('.event.mcp').filter({ hasText: name })
+    await mcpRow('BuildProject').click()
+    await activeTab('Preview')
+    assert.equal(await mcpRow('BuildProject').locator('.recordCount').textContent(), '3')
+    await element('.mcpStatus').filter({ hasText: 'Всего 2 мин 46 с' }).waitFor()
+    assert.equal(await element('.messagePreview .mcpPair').count(), 4)
+    assert.equal(await mcpRow('BuildProject').locator('.mcpServer').textContent(), 'xcode')
+    assert.match(await mcpRow('get_merge_request_discussions').locator('.preview').textContent(), /!101994/)
+    await shot('mcp-build')
+    await element('.mcpArgs').click()
+    assert.equal(await element('.mcpPair').filter({ hasText: 'windowtab1' }).count(), 0)
+    await element('.mcpArgs').click()
+    await element('.mcpTextStats').click({ modifiers: ['Alt'] })
+    await element('.popover').getByText('Текст ответа и оценка токенов').waitFor()
+    await page.keyboard.press('Escape')
+    await mcpRow('demo.search').click()
+    await element('.mcpJson tbody').getByText('Two').waitFor()
+    await element('.mcpViews').getByText('JSON').click()
+    await element('.mcpBranch button').first().click()
+    await element('.mcpPair').filter({ hasText: 'One' }).waitFor()
+    await mcpRow('demo.read_file').click()
+    await element('.messagePreview .language-json').waitFor()
+    assert.equal((await element('.messagePreview pre').textContent()).trim(), '{"items": [1, 2,')
+    await mcpRow('screenshot').click()
+    await thumbnail.waitFor()
+    await thumbnail.evaluate((img) => img.decode())
+    await mcpRow('jira.get_issue').click()
+    await element('.markdown strong').filter({ hasText: 'заголовки' }).waitFor()
+    await mcpRow('telegram.list_messages').click()
+    await element('.mcpTruncated').waitFor()
+    assert.equal(await element('.mcpCut').textContent(), gapBody)
+    assert.equal(await element('.mcpCut span').textContent(), '…82628 chars truncated…')
+    assert.ok(await element('.mcpCut').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await element('.mcpCut span').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await shot('mcp-log-gap')
+    await element('.tabs').getByText('Result').click()
+    assert.equal(JSON.parse(await element('.code pre').textContent()).content[0].text, broken)
+    await element('.tabs').getByText('Preview').click()
+    await mcpRow('demo.large_array').click()
+    await element('.messagePreview pre').filter({ hasText: '24999' }).waitFor()
+    const largeValues = JSON.parse(await element('.messagePreview pre').textContent())
+    assert.equal(largeValues.length, 25000)
+    assert.ok(largeValues.every((value, i) => value === i))
+    await mcpRow('demo.all_rows').click()
+    await element('.mcpJson tbody tr')
+      .last()
+      .getByText(/message 239 /)
+      .waitFor()
+    assert.equal(await element('.mcpJson tbody tr').count(), messages.length)
+    await mcpRow('demo.all_blocks').click()
+    await element('.messagePreview pre')
+      .last()
+      .filter({ hasText: /message 49 / })
+      .waitFor()
+    assert.equal(await element('.messagePreview pre').count(), 50)
+    await mcpRow('get_repository_file_raw').click()
+    await element('.messagePreview')
+      .getByText(/End of file/)
+      .first()
+      .waitFor()
+    assert.ok((await element('.messagePreview .hljs-keyword').count()) > 0)
+    await element('.messagePreview').evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value) => {
+            window.copied = value
+          },
+        },
+      })
+    })
+    await element('.mcpHeading [aria-label="Скопировать"]').click()
+    assert.equal(await element('.messagePreview').evaluate(() => window.copied), code)
+    await element('.tabs').getByText('Result').click()
+    assert.equal(JSON.parse(await element('.code pre').textContent()).content[0].text, code)
+    await element('.tabs').getByText('Preview').click()
+    assert.equal(await element('.mcpMore').count(), 0)
+    await page.setViewportSize({ width: 428, height: 840 })
+    await dragTo(210, 430)
+    await page.evaluate(() =>
+      document
+        .querySelector('iframe')
+        .contentWindow.postMessage(
+          { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'dark' } },
+          '*',
+        ),
+    )
+    await element('html[data-theme=dark]').waitFor()
+    assert.ok(await element('.messagePreview pre').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await shot('mcp-code-narrow')
+    await page.setViewportSize({ width: 325, height: 700 })
+    assert.ok(await element('.info').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    console.log(
+      'UI: MCP parameters, structured result, table, JSON, image, Markdown, full source and size OK',
+    )
     assert.deepEqual(errors, [])
     console.log(
       'UI: MCP Apps handshake, inspector, folds, search, modifier + keyboard help, theme, refresh and fallback OK',

@@ -1,0 +1,184 @@
+.mcpSize {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: var(--sub);
+}
+.mcpSize + .state {
+  margin-left: 0;
+}
+.mcpSize.large,
+.mcpDetail .large,
+.mcpTruncated {
+  color: var(--orange);
+}
+@container (max-width: 565px) {
+  .mcpSize {
+    display: none;
+  }
+  .mcpSize + .state {
+    margin-left: auto;
+  }
+}
+.tabs.mcpTabs {
+  font-size: 12px;
+  gap: 4px;
+  padding-inline: 8px;
+}
+.mcpDetail {
+  font-size: 12px;
+  color: var(--text);
+}
+.mcpDetail .muted,
+.mcpDetail .mcpHeading > span,
+.mcpDetail .mcpHeading button {
+  color: var(--sub);
+}
+.mcpDetail .mcpHeading .large {
+  color: var(--orange);
+}
+.mcpStatus,
+.mcpStatus span,
+.mcpHeading,
+.mcpViews,
+.mcpTextStats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mcpStatus,
+.mcpTextStats,
+.mcpViews {
+  color: var(--sub);
+}
+.mcpStatus {
+  gap: 4px 12px;
+}
+.mcpStatus span {
+  gap: 5px;
+}
+.mcpStatus span:first-child {
+  margin-right: auto;
+  font-weight: 500;
+}
+.mcpDetail section {
+  border-top: 1px solid var(--rule);
+  margin-top: 11px;
+  padding-top: 10px;
+}
+.mcpHeading {
+  margin-bottom: 6px;
+  min-height: 21px;
+}
+.mcpHeading strong {
+  font-size: 13px;
+}
+.mcpHeading button {
+  margin-left: auto;
+  min-height: 21px;
+}
+.mcpHeading .mcpArgs {
+  color: var(--text);
+  margin-left: -2px;
+  padding: 0;
+  gap: 3px;
+}
+.mcpArgs svg {
+  color: var(--sub);
+}
+.mcpArgs[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+@media (max-width: 849px) {
+  .mcpDetail section {
+    margin-top: 6px;
+    padding-top: 5px;
+  }
+  .mcpHeading {
+    margin-bottom: 2px;
+  }
+}
+.mcpTextStats {
+  gap: 3px 10px;
+  margin: 0 0 10px;
+}
+.mcpTextStats span {
+  white-space: nowrap;
+}
+.mcpTruncated {
+  margin-bottom: 8px;
+}
+.mcpPair,
+.mcpBranch {
+  font: 12px/1.55 var(--mono);
+}
+.mcpPair {
+  display: grid;
+  grid-template-columns: minmax(0, 35%) minmax(0, 1fr);
+  gap: 10px;
+  padding: 3px 0;
+  white-space: pre-wrap;
+}
+.mcpPair > :first-child,
+.mcpBranch > button {
+  color: var(--sub);
+}
+.mcpPair .literal {
+  color: var(--violet);
+}
+.mcpBranch > button {
+  min-height: 24px;
+  text-align: left;
+  padding: 0;
+  white-space: normal;
+}
+.mcpBranch button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.mcpBranch > .mcpJson {
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--rule);
+}
+.mcpViews {
+  margin-bottom: 6px;
+  gap: 4px;
+  font:
+    12px/1.45 system-ui,
+    sans-serif;
+}
+.mcpViews span {
+  margin-left: auto;
+}
+.mcpViews button {
+  min-height: 23px;
+}
+.mcpViews [aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--select);
+}
+.mcpJson .mdTable :is(td, th) {
+  max-width: 280px;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+.mcpDetail .markdown {
+  font-size: 13px;
+  min-width: 0;
+}
+
+.mcpDetail pre,
+.mcpDetail pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mcpCut span {
+  display: block;
+  color: var(--orange);
+  background: var(--soft);
+  padding: 6px 8px;
+  margin-block: 10px;
+  text-align: center;
+}

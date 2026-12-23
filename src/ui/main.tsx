@@ -44,7 +44,19 @@ import {
 import { start, call } from './bridge'
 import { indexHistory, sameSelection } from './records'
 import { Help, modifier } from './help'
-import { time, fmt, cacheStats, compactTokens, labels, ms, matches, failed, success, status } from './format'
+import {
+  time,
+  fmt,
+  bytes,
+  cacheStats,
+  compactTokens,
+  labels,
+  ms,
+  matches,
+  failed,
+  success,
+  status,
+} from './format'
 import { EventIcon } from './EventIcon'
 import { Inspector, Pane, SessionInfo } from './Inspector'
 import { projectTime, Timeline } from './Timeline'
@@ -170,6 +182,13 @@ function Attachments({ names }: { names?: string[] }) {
     </span>
   )
 }
+// Keep a server's accent stable as the list is filtered or refreshed.
+function serverColor(name: string) {
+  const colors = ['orange', 'green', 'teal', 'violet', 'blue', 'magenta']
+  let hash = 5381
+  for (const char of name) hash = ((hash * 33) ^ char.charCodeAt(0)) >>> 0
+  return 'var(--' + colors[hash % colors.length] + ')'
+}
 function EventRow({
   e,
   selected,
@@ -238,7 +257,16 @@ function EventRow({
       {e.compaction && <CompactionRow data={e.compaction} />}
       {!e.compaction && showLabel && (
         <span className="label" title={tool ? e.label : undefined}>
-          {e.label}
+          {e.mcp?.server && e.label.startsWith(e.mcp.server + '.') ? (
+            <>
+              <span className="mcpServer" style={{ color: serverColor(e.mcp.server) }}>
+                {e.mcp.server}
+              </span>
+              {e.label.slice(e.mcp.server.length)}
+            </>
+          ) : (
+            e.label
+          )}
         </span>
       )}
       {!e.compaction && e.preview && (
@@ -250,6 +278,15 @@ function EventRow({
           {e.kind === 'usage' && e.tokens?.total_tokens != null
             ? compactTokens(e.tokens.total_tokens)
             : e.preview}
+        </span>
+      )}
+      {e.mcp?.bytes != null && (
+        <span
+          className={'mcpSize' + (e.mcp.bytes >= 24000 ? ' large' : '')}
+          data-help="mcpSize"
+          title={'Ответ в журнале · ' + fmt(e.mcp.bytes) + ' Б'}
+        >
+          {bytes(e.mcp.bytes)}
         </span>
       )}
       {e.lineCounts && (
@@ -315,6 +352,7 @@ function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
   }
   const [timed, duration] = useState(restore?.timed ?? true)
   const [preferredTab, changeTab] = useState(restore?.preferredTab ?? 'Preview')
+  const [mcpTab, changeMcpTab] = useState(restore?.mcpTab ?? 'Preview')
   const [recordTab, changeRecordTab] = useState(restore?.recordTab ?? 'Raw')
   // Keep the exact raw selection when crossing into a group and back.
   const [selection, pick] = useState(restore?.selected)
@@ -593,6 +631,7 @@ function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
         view={() => ({
           snapshot,
           preferredTab,
+          mcpTab,
           timed,
           selected: selection,
           merge,
@@ -829,8 +868,8 @@ function Trajectory({ initial, restore }: { initial: Loaded; restore?: View }) {
               close={() => pick(undefined)}
             >
               <Inspector
-                preferredTab={merge ? preferredTab : recordTab}
-                change={merge ? changeTab : changeRecordTab}
+                preferredTab={!merge ? recordTab : chosen.kind === 'mcp' ? mcpTab : preferredTab}
+                change={!merge ? changeRecordTab : chosen.kind === 'mcp' ? changeMcpTab : changeTab}
                 key={handle + chosen.key}
                 handle={handle}
                 entry={chosen}

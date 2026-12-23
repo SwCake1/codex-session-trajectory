@@ -18,23 +18,18 @@ export function messageParts(item: JsonMap, mention: Mention) {
   if (!content.some((p) => p?.type === 'input_image' || p?.type === 'local_image')) return
   const parts: PreviewPart[] = []
   const pictures: Picture[] = []
-  let remaining = 24000
   function text(s: string) {
-    if (!s || remaining <= 0) return
-    parts.push({ type: 'text', text: clip(s, remaining) })
-    remaining -= s.length
+    if (s) parts.push({ type: 'text', text: s })
   }
   if (mention) text(mention.request)
   for (const p of content) {
-    if (parts.length >= 128 || pictures.length >= 64) {
-      parts.push({ type: 'text', text: '…' })
-      break
-    }
     if (p?.type !== 'input_image' && p?.type !== 'local_image') {
       if (!mention && typeof p?.text === 'string') text(p.text)
       else if (!mention && typeof p === 'string') text(p)
       continue
     }
+    // The picture tool accepts indices 0–63. Text after those images is still readable.
+    if (pictures.length >= 64) continue
     const index = pictures.length
     const url =
       p.type === 'input_image' && typeof p.image_url === 'string' && embedded.test(p.image_url)

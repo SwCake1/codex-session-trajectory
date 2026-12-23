@@ -54,6 +54,7 @@ export interface Entry {
   label: string
   preview: string
   searchPreview?: string
+  mcp?: { server?: string; bytes?: number }
   subtypes?: string[]
   toolIcon?: 'terminal' | 'read' | 'edit' | 'image' | 'search' | 'agent' | 'wait'
   lineCounts?: { added: number; removed: number }
@@ -119,10 +120,20 @@ export type EventPreview =
       groups: { name: string; tools: { name: string; description?: string; schema?: string }[] }[]
     }
 export interface Detail {
+  mcp?: {
+    payloadBytes?: number
+    resultBytes?: number
+    textBytes?: number
+    characters?: number
+    wallMs?: number
+    truncated?: boolean
+  }
+  chunk?: { text: string; next?: string }
   structured?: EventPreview
   parts?: PreviewPart[]
   request?: string
   raw: string
+  rawNext?: string
   source: string[]
   preview?: string
   payload?: string

@@ -7,6 +7,12 @@ export const full = (t?: number) =>
     ? '—'
     : new Date(t).toLocaleDateString('ru') + ' ' + time(t) + '.' + String(t % 1000).padStart(3, '0')
 export const fmt = (value?: number) => (value == null ? '—' : value.toLocaleString('ru'))
+export const bytes = (n: number) =>
+  n < 1024
+    ? fmt(n) + ' Б'
+    : n < 1024 ** 2
+      ? fmt(+(n / 1024).toFixed(1)) + ' КБ'
+      : fmt(+(n / 1024 ** 2).toFixed(1)) + ' МБ'
 export function ms(v?: number) {
   if (v == null) return '—'
   if (v === 0) return '0 мс'

@@ -35,7 +35,7 @@ it.each([
   expect(tool.preview).toBe(prefix + tail)
   expect(describe(details.get(tool.key)!).result).toBe(output)
 })
-it('preserves Unicode at the pre-normalization and attachment limits', async () => {
+it('keeps all text around images while safely shortening list previews and attachment names', async () => {
   const text = ('a'.padStart(599) + '🔍').padEnd(23999, 'b') + '🔍'
   const name = 'x'.repeat(254)
   const { data, details } = await run([
@@ -46,14 +46,29 @@ it('preserves Unicode at the pre-normalization and attachment limits', async () 
       content: [
         { type: 'input_text', text },
         { type: 'local_image', path: '/' + name + '🔍.png' },
+        { type: 'input_text', text: 'После изображения 🔍' },
       ],
     }),
   ])
   const user = data.events.find((e) => e.kind === 'user')!
   expect(user.preview).toBe('a')
   const detail = describe(details.get(user.key)!)
-  expect(detail.preview).toBe(text.slice(0, -2) + '…')
-  expect(detail.parts).toMatchObject([{ text: detail.preview }, { name }])
+  expect(detail.preview).toBe(text + '\n[Изображение]\nПосле изображения 🔍')
+  expect(detail.parts).toMatchObject([{ text }, { name }, { text: 'После изображения 🔍' }])
+})
+it('keeps long structured fields in full, including sections after the former shared limit', async () => {
+  const instructions = 'обновление '.repeat(5000) + 'конец'
+  const { data, details } = await run([
+    meta(),
+    event(1, 'world_state', {
+      full: false,
+      state: { agents_md: instructions, apps_instructions: instructions },
+    }),
+  ])
+  const entry = data.events.find((e) => e.kind === 'environment')!
+  expect(describe(details.get(entry.key)!).structured).toMatchObject({
+    sections: [{ value: instructions }, { value: instructions }],
+  })
 })
 it.each([false, true])('reads exact session, never writes to journal (zstd=%s)', async (compressed) => {
   const f = await make(sample, compressed, compressed),

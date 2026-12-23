@@ -96,8 +96,8 @@
 }
 .markdown pre {
   padding: 10px;
-  overflow: auto;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .markdown .hljs-comment {
   color: var(--sub);

@@ -2,6 +2,8 @@ import { clip } from './clip'
 import { imageViewParts, messageParts } from './images'
 import { isImageResizeNotice, presentUserMessage } from './userMessage'
 import { toolPreview } from './toolPreview'
+import { parseObject } from '../mcp'
+import { mcpDetail, mcpSummary } from './mcp'
 import {
   guardian,
   settingsPreview,
@@ -14,6 +16,10 @@ import type { Compaction, Detail, Entry, JsonMap, Kind, RequestInput, Summary, T
 import type { History, Source } from './files'
 
 interface Data {
+  describeMcp?: () => ReturnType<typeof mcpDetail>
+  chunk?: Detail['chunk']
+  paginate?: (field: 'raw' | 'detail', text: string, firstLimit: number) => NonNullable<Detail['chunk']>
+  callOutput?: unknown
   describeEvent?: DescribeEvent
   message?: ReturnType<typeof messageParts>
   request?: string
@@ -87,15 +93,7 @@ function blocks(value: unknown): string {
     .filter(Boolean)
     .join('\n')
 }
-function parse(v: unknown) {
-  if (typeof v !== 'string' || !/^[\s]*[\[{]/.test(v)) return v
-  try {
-    return JSON.parse(v)
-  } catch {
-    return v
-  }
-}
-function render(v: unknown) {
+function render(v: unknown, indent = 2) {
   if (typeof v === 'string') return v
   try {
     return (
@@ -107,7 +105,7 @@ function render(v: unknown) {
           )
             ? '[скрыто]'
             : x,
-        2,
+        indent,
       ) ?? ''
     )
   } catch {
@@ -137,27 +135,39 @@ function safeSource(source: Source): Source {
   return { ...source, raw: { ...raw, payload: wrapped ? { ...p, item: safe } : safe } }
 }
 export function describe(d: Data): Detail {
-  const format = (v: unknown) => (v === undefined ? undefined : clip(render(v), 24000))
-  let remaining = 48000
-  return {
-    structured: d.describeEvent?.((value) => {
-      if (remaining <= 0) return '…'
-      const text = clip(render(value), Math.min(remaining, 6000))
-      remaining -= text.length
-      return text
-    }),
-    parts: d.message?.parts,
+  if (d.chunk) return { raw: '', source: [], chunk: d.chunk }
+  const format = (v: unknown) => (v === undefined ? undefined : render(v))
+  const detail: Detail = {
+    structured: d.describeEvent?.((value) => render(value)),
     source: d.sources.map(
       ({ raw: r, file, line }) =>
         file + ' · ' + line + (r.ordinal != null ? ' · ordinal ' + r.ordinal : '') + ' · ' + recordType(r),
     ),
-    raw: clip(d.sources.map((s) => render(s.raw)).join('\n\n'), 32000),
+    raw: d.sources.map((s) => render(s.raw)).join('\n\n'),
     preview: format(d.preview),
     request: format(d.request),
-    payload: format(d.payload),
-    result: format(d.result),
+    ...(d.describeMcp?.() ?? {
+      parts: d.message?.parts,
+      payload: format(d.payload),
+      result: format(d.result),
+    }),
     schema: format(d.schema),
   }
+  return detail
+}
+
+// Keep each transport reply small. Raw can duplicate a multi-megabyte answer,
+// so only fetch its continuation if the user opens the Raw tab.
+export function detailPage(d: Data): Detail {
+  const detail = describe(d)
+  if (detail.chunk || !d.paginate) return detail
+  if (detail.raw.length > 32000) {
+    const { text, next } = d.paginate('raw', detail.raw, 32000)
+    detail.raw = text
+    detail.rawNext = next
+  }
+  const json = JSON.stringify(detail)
+  return json.length <= 96000 ? detail : { raw: '', source: [], chunk: d.paginate('detail', json, 96000) }
 }
 const tools = new Set([
   'command_execution',
@@ -202,6 +212,21 @@ export function project(history: History): Snapshot {
     turns: Turn[] = []
   const details = new Map<string, Data>(),
     warnings = new Set(history.warnings)
+  // Keys are private to this snapshot. Only redacted inspector values reach here.
+  const pagesFor =
+    (key: string): NonNullable<Data['paginate']> =>
+    (field, text, firstLimit) => {
+      const prefix = key + ':' + field + ':'
+      const first = clip(text, firstLimit, '')
+      for (let start = first.length; start < text.length;) {
+        const part = clip(text.slice(start), 96000, '')
+        const end = start + part.length
+        const next = end < text.length ? prefix + end : undefined
+        details.set(prefix + start, { sources: [], chunk: { text: part, next } })
+        start = end
+      }
+      return { text: first, next: prefix + first.length }
+    }
   const models = new Set<string>(),
     byId = new Map<string, Turn>(),
     calls = new Map<string, Entry>()
@@ -334,7 +359,7 @@ export function project(history: History): Snapshot {
       }
       events.push(e)
       owners[index] = e
-      details.set(key, { sources: [], preview: preview || undefined })
+      details.set(key, { sources: [], preview: preview || undefined, paginate: pagesFor(key) })
       return e
     }
     if (type === 'session_meta') {
@@ -474,7 +499,10 @@ export function project(history: History): Snapshot {
         if (!outputOnly && (e.label === 'Результат без вызова' || wrapped || (mcp && server)))
           e.label = clip(fullName, 140)
       }
-      if (mcp) e.kind = 'mcp'
+      if (mcp) {
+        e.kind = 'mcp'
+        e.mcp = { server: server ?? e.mcp?.server }
+      }
       if (id) calls.set(id, e)
       e.parent ??= str(a.parent_call_id) ?? str(a.parentCallId)
       e.start ??=
@@ -516,7 +544,9 @@ export function project(history: History): Snapshot {
             : (a.aggregated_output ??
               a.results ??
               pick(a, 'stdout', 'stderr', 'error', 'agents_states', 'content_items'))
-      if (result !== undefined) d.result = result
+      if (e.kind === 'mcp' && result == null && a.error != null) d.result = { error: a.error }
+      else if (result !== undefined) d.result = result
+      if (type === 'function_call_output') d.callOutput = a.output
       d.schema ??= a.input_schema ?? a.inputSchema ?? a.schema ?? schemas.get(name)
       const exit = a.exit_code ?? a.exitCode
       if (Number.isSafeInteger(exit)) e.exit = exit
@@ -527,6 +557,8 @@ export function project(history: History): Snapshot {
         a.error != null ||
         a.is_error === true ||
         a.result?.isError === true ||
+        a.result?.is_error === true ||
+        a.result?.Ok?.isError === true ||
         a.result?.Err != null ||
         (e.exit !== undefined && e.exit !== 0)
       if (failed) e.status = 'failed'
@@ -677,25 +709,54 @@ export function project(history: History): Snapshot {
       if (e.duration !== undefined) e.basis = duration(a) !== undefined ? 'recorded' : 'interval'
     }
   }
+  for (const [index, owner] of aliases) {
+    const p = records[index].raw.payload
+    if (owners[owner]?.kind === 'mcp' && p.type === 'function_call_output')
+      details.get(owners[owner].key)!.callOutput = p.output
+  }
   for (const e of events) {
     if (isToolKind(e.kind)) {
       const d = details.get(e.key)!
-      const parsed = parse(d.payload)
+      const parsed = parseObject(
+        e.kind === 'mcp' && d.payload !== undefined ? render(d.payload, 0) : d.payload,
+      )
+      if (e.kind === 'mcp') {
+        d.result ??= d.callOutput
+        if (d.callOutput != null && (!e.status || /^(in_progress|running)$/i.test(e.status)))
+          e.status = 'result'
+      }
       if (e.label === 'image_view' || e.label === 'view_image') {
         d.message = imageViewParts(parsed?.path ?? parsed?.file_path ?? parsed?.filePath)
       }
       const command = Array.isArray(parsed?.command) ? parsed.command.join(' ') : parsed?.command
       const input = brief(parsed?.cmd ?? command ?? parsed?.query ?? parsed ?? '')
-      const output = brief(d.result ?? '')
-      const original = clip([input, output].filter(Boolean).join(' → '))
       const summary = toolPreview(e.label, parsed)
-      const picture = d.message?.parts[0]
-      e.preview =
-        picture?.type === 'image' ? brief(picture.name) : summary ? brief(summary.preview) : original
-      if (summary) {
-        if (e.kind === 'tool') e.toolIcon = summary.toolIcon
-        e.lineCounts = summary.lineCounts
+      if (e.kind === 'mcp') {
+        const result = d.result === undefined ? undefined : render(d.result, 0)
+        if (result !== undefined && e.mcp) e.mcp.bytes = Buffer.byteLength(result)
+        e.preview = mcpSummary(parsed, result, summary?.preview)
+        // Keep the original search terms, without copying inline binary data into the event list.
+        const output = brief(result ?? '').replace(/"(?:data|blob)"\s*:\s*".*$/, '')
+        const original = clip([input, output].filter(Boolean).join(' → '))
         if (original !== e.preview) e.searchPreview = original
+        d.message = { parts: [], pictures: [] }
+        d.describeMcp = () =>
+          mcpDetail(
+            d.payload === undefined ? undefined : render(d.payload, 0),
+            d.result === undefined ? undefined : render(d.result, 0),
+            d.callOutput,
+            d.message!.pictures,
+          )
+      } else {
+        const original = clip([input, brief(d.result ?? '')].filter(Boolean).join(' → '))
+        const picture = d.message?.parts[0]
+        e.preview =
+          picture?.type === 'image' ? brief(picture.name) : summary ? brief(summary.preview) : original
+        if (summary) {
+          e.toolIcon = summary.toolIcon
+          e.lineCounts = summary.lineCounts
+          if (original !== e.preview) e.searchPreview = original
+        }
       }
     }
     if (e.parent && (!calls.has(e.parent) || e.call === e.parent)) {
@@ -710,7 +771,7 @@ export function project(history: History): Snapshot {
     const safe = safeSource(source)
     const group = details.get(owner.key)!
     if (group.sources.length < (isToolKind(owner.kind) ? 12 : 8)) group.sources.push(safe)
-    details.set('r' + index, { sources: [safe] })
+    details.set('r' + index, { sources: [safe], paginate: pagesFor('r' + index) })
     return {
       eventKey: owner.key,
       line: source.line,
