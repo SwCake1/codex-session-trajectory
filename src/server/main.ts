@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { compatible, engineFor, page, release } from './release'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { Icon, JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
@@ -199,4 +200,21 @@ registerAppResource(server, 'Session Trajectory', UI, {}, async () => ({
     },
   ],
 }))
-await server.connect(new StdioServerTransport())
+const icons = (['light', 'dark'] as const).map((theme): Icon => {
+  const file = theme === 'light' ? 'icon.png' : 'icon-dark.png'
+  const image = readFileSync(new URL('../assets/' + file, import.meta.url), 'base64')
+  return { theme, mimeType: 'image/png', sizes: ['96x96'], src: 'data:image/png;base64,' + image }
+})
+
+// McpServer.registerTool drops icons in SDK 1.x. Add them to the thread entry in tools/list.
+class TrajectoryTransport extends StdioServerTransport {
+  override send(message: JSONRPCMessage) {
+    if ('result' in message && Array.isArray(message.result.tools)) {
+      const entry = message.result.tools.find((tool) => tool.name === OPEN)
+      if (entry) entry.icons = icons
+    }
+    return super.send(message)
+  }
+}
+
+await server.connect(new TrajectoryTransport())

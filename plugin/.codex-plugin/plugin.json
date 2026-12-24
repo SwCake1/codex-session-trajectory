@@ -8,6 +8,9 @@
     "shortDescription": "Explore local sessions and explain fields with Option or Alt + click.",
     "category": "Developer Tools",
     "capabilities": ["Interactive", "Read"],
-    "brandColor": "#3468D9"
+    "brandColor": "#3468D9",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png",
+    "logoDark": "./assets/icon-dark.png"
   }
 }

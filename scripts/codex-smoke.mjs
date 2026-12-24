@@ -1,6 +1,6 @@
 // Real Codex CLI in a throwaway environment. No model turns, user config or journal access.
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -57,7 +57,17 @@ try {
   const tool = server.tools.open_session_trajectory
   assert.equal(tool._meta.ui.resourceUri, 'ui://codex-session-trajectory/viewer.html')
   assert.equal(tool?._meta?.['openai/ui']?.entrypoints?.[0]?.type, 'thread')
-  console.log('Codex app-server discovered thread entrypoint')
+  const root = resolve('build/plugins/codex-session-trajectory')
+  const manifest = JSON.parse(await readFile(join(root, '.codex-plugin/plugin.json'), 'utf8'))
+  for (const [theme, file] of [
+    ['light', manifest.interface.logo],
+    ['dark', manifest.interface.logoDark],
+  ]) {
+    const icon = tool.icons.find((item) => item.theme === theme)
+    assert.equal(icon.mimeType, 'image/png')
+    assert.equal(icon.src, 'data:image/png;base64,' + (await readFile(join(root, file), 'base64')))
+  }
+  console.log('Codex app-server discovered thread entrypoint with light and dark icons')
 } finally {
   if (child) {
     child.stdin.end()
